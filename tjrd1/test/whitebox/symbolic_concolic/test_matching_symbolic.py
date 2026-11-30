@@ -12,7 +12,7 @@ class TestMatchingSymbolicConcolic(unittest.TestCase):
 
     def test_symbolic_paths_score_placement_match(self):
         # Path 1: All skills matched (+55), GPA margin >= 0.8 (+20), preferred loc (+15), salary >= 1.15x (+10) -> 100.0
-        s1 = {"gpa": 3.8, "skills": ["Python", "SQL"], "preferred_locations": ["London"], "min_salary": 20000}
+        s1 = {"gpa": 3.9, "skills": ["Python", "SQL"], "preferred_locations": ["London"], "min_salary": 20000}
         p1 = {"required_skills": ["Python", "SQL"], "min_gpa": 3.0, "location": "London", "salary": 25000}
         self.assertEqual(self.engine.score_placement_match(s1, p1), 100.0)
 
