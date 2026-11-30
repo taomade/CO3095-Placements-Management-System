@@ -1,0 +1,24 @@
+# Category Partition Specification for MS01: check_student_eligibility
+
+StudentRecord:
+    InvalidType. [error]
+    AlreadyPlaced. [single]
+    ValidUnplaced. [property ValidStudent]
+
+StudentGPA:
+    OutOfRange. [if ValidStudent] [error]
+    BelowMinimum. [if ValidStudent]
+    MeetsMinimum. [if ValidStudent]
+
+PlacementStatus:
+    Closed. [if ValidStudent]
+    OpenWithSlots. [if ValidStudent] [property OpenSlots]
+    OpenNoSlots. [if ValidStudent]
+
+Deadline:
+    Passed. [if OpenSlots]
+    BeforeDeadline. [if OpenSlots]
+
+SkillsOverlap:
+    NoMatchingSkill. [if OpenSlots]
+    AtLeastOneMatch. [if OpenSlots]
