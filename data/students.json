@@ -1,0 +1,13 @@
+[
+  {
+    "student_id": "S001",
+    "name": "Emily Smith",
+    "degree": "Computer Science",
+    "year": 2,
+    "gpa": 3.5,
+    "skills": ["Python", "Java"],
+    "preferred_locations": ["Leicester", "London"],
+    "min_salary": 20000,
+    "placed": false
+  }
+]
