@@ -159,5 +159,35 @@ class TestUpdateScheduleRandom(unittest.TestCase):
                 self.assertEqual(visit["visit_date"], "2026-12-10")
 
 
+class TestFlagAtRiskRandom(unittest.TestCase):
+    """VM06 flag_at_risk_students - random-based testing."""
+
+    def test_random_risk_properties(self):
+        rng = random.Random(SEED + 6)
+        e = PlacementMonitoringEngine()
+        statuses = list(PlacementMonitoringEngine.VISIT_STATUSES)
+        for _ in range(RUNS // 3):
+            visits = []
+            for n in range(rng.randint(0, 10)):
+                rating = rng.choice([None, 1, 2, 3, 4, 5])
+                visits.append({"visit_id": "V{:03d}".format(n + 1),
+                               "student_id": rng.choice(["S001", "S002", "S003"]),
+                               "status": rng.choice(statuses),
+                               "visit_date": random_date(rng) or "2026-12-01",
+                               "tutor_feedback": None if rating is None else {"rating": rating}})
+            result = e.flag_at_risk_students(visits, TODAY)
+            flagged = {r["student_id"] for r in result}
+            # Oracle: risk level matches the number of reasons, the at_risk
+            # flag on every visit agrees with the result, and output is ordered.
+            for r in result:
+                expected = "high" if len(r["reasons"]) >= 3 else "medium" if len(r["reasons"]) == 2 else "low"
+                self.assertEqual(r["risk_level"], expected)
+            for v in visits:
+                self.assertEqual(v["at_risk"], v["student_id"] in flagged)
+            rank = {"high": 0, "medium": 1, "low": 2}
+            keys = [(rank[r["risk_level"]], r["student_id"]) for r in result]
+            self.assertEqual(keys, sorted(keys))
+
+
 if __name__ == "__main__":
     unittest.main()

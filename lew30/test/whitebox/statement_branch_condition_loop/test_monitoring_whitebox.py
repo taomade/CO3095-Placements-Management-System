@@ -272,5 +272,62 @@ class TestUpdateScheduleWhiteBox(unittest.TestCase):
         self.assertEqual(v["reschedule_reason"], "Clash")
 
 
+class TestFlagAtRiskWhiteBox(unittest.TestCase):
+    """VM06 flag_at_risk_students - branch, condition and loop coverage."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+
+    # Branch: each guard clause
+    def test_branch_guards(self):
+        e = self.e
+        self.assertEqual(e.flag_at_risk_students("x", TODAY), [])
+        self.assertEqual(e.flag_at_risk_students([], None), [])
+        self.assertEqual(e.flag_at_risk_students([], TODAY, rating_threshold=False), [])
+        self.assertEqual(e.flag_at_risk_students([], TODAY, rating_threshold=None), [])
+        self.assertEqual(e.flag_at_risk_students([], TODAY, rating_threshold=6), [])
+        self.assertEqual(e.flag_at_risk_students([], TODAY, inactivity_days=True), [])
+        self.assertEqual(e.flag_at_risk_students([], TODAY, inactivity_days=7.5), [])
+        self.assertEqual(e.flag_at_risk_students([], TODAY, inactivity_days=-1), [])
+
+    # Loop coverage (outer): 0 students, 1 student, many students
+    def test_loop_students(self):
+        self.assertEqual(self.e.flag_at_risk_students([], TODAY), [])
+        self.assertEqual(len(self.e.flag_at_risk_students([visit(status="missed")], TODAY)), 1)
+        many = [visit("V%03d" % i, "missed", student_id="S%03d" % i) for i in range(1, 6)]
+        self.assertEqual(len(self.e.flag_at_risk_students(many, TODAY)), 5)
+
+    # Branch: every status branch inside the inner loop, plus unknown status
+    def test_branch_status(self):
+        records = [
+            visit("V001", "completed", "2026-11-20"),
+            visit("V002", "completed", "2026-11-10"),   # older completed: day > last is False
+            visit("V003", "scheduled", "2026-12-15"),   # future scheduled: not overdue
+            visit("V004", "scheduled", "bad-date"),     # invalid scheduled date
+            visit("V005", "unknown", "2026-11-01"),     # matches no branch
+        ]
+        self.assertEqual(self.e.flag_at_risk_students(records, TODAY), [])
+
+    # Condition: feedback dict with int rating counted; non-dict or non-int ignored
+    def test_condition_feedback(self):
+        records = [visit("V001", "completed", "2026-11-20",
+                         tutor_feedback={"rating": 1}, employer_feedback="bad"),
+                   visit("V002", "completed", "2026-11-21", tutor_feedback={"rating": "5"})]
+        result = self.e.flag_at_risk_students(records, TODAY)
+        self.assertEqual(result[0]["reasons"], ["Average rating below 2.5."])
+
+    # Branch: all five reasons -> high; ordering by level then student_id
+    def test_branch_all_reasons(self):
+        records = [
+            visit("V001", "missed", "2026-08-01"),
+            visit("V002", "cancelled"), visit("V003", "cancelled"),
+            visit("V004", "scheduled", "2026-11-01"),
+            visit("V005", "completed", "2026-08-02", tutor_feedback={"rating": 1}),
+        ]
+        result = self.e.flag_at_risk_students(records, TODAY)
+        self.assertEqual(result[0]["risk_level"], "high")
+        self.assertEqual(len(result[0]["reasons"]), 5)
+
+
 if __name__ == "__main__":
     unittest.main()

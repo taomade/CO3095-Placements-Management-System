@@ -288,5 +288,72 @@ class TestUpdateScheduleSpec(unittest.TestCase):
         self.assertFalse(self.e.update_visit_schedule(self.visits, "V001", "cancel", reason="x")[0])
 
 
+class TestFlagAtRiskSpec(unittest.TestCase):
+    """VM06 flag_at_risk_students - EP and BVA."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+
+    # EP: healthy student is not flagged
+    def test_ep_not_at_risk(self):
+        visits = [completed_visit(day="2026-11-20")]
+        self.assertEqual(self.e.flag_at_risk_students(visits, TODAY), [])
+        self.assertFalse(visits[0]["at_risk"])
+
+    # EP: each rule on its own gives a low risk
+    def test_ep_single_rules(self):
+        missed = [dict(completed_visit(), status="missed")]
+        self.assertEqual(self.e.flag_at_risk_students(missed, TODAY)[0]["risk_level"], "low")
+        overdue = [dict(completed_visit(day="2026-11-25"), status="scheduled")]
+        self.assertEqual(len(self.e.flag_at_risk_students(overdue, TODAY)), 1)
+        low = [dict(completed_visit(day="2026-11-25"), tutor_feedback={"rating": 2, "comment": "x"})]
+        self.assertEqual(len(self.e.flag_at_risk_students(low, TODAY)), 1)
+        self.assertTrue(low[0]["at_risk"])
+
+    # BVA: 1 cancellation (no flag) / 2 cancellations (flag)
+    def test_bva_cancellations(self):
+        one = [dict(completed_visit("V001"), status="cancelled")]
+        self.assertEqual(self.e.flag_at_risk_students(one, TODAY), [])
+        two = one + [dict(completed_visit("V002"), status="cancelled")]
+        self.assertEqual(len(self.e.flag_at_risk_students(two, TODAY)), 1)
+
+    # BVA: 60 days since last visit (no flag) / 61 days (flag)
+    def test_bva_inactivity(self):
+        self.assertEqual(self.e.flag_at_risk_students([completed_visit(day="2026-10-02")], TODAY), [])
+        self.assertEqual(len(self.e.flag_at_risk_students([completed_visit(day="2026-10-01")], TODAY)), 1)
+
+    # BVA: average rating 2.5 (no flag) vs below 2.5 (flag)
+    def test_bva_rating_threshold(self):
+        v = dict(completed_visit(day="2026-11-25"),
+                 tutor_feedback={"rating": 2, "comment": "x"}, employer_feedback={"rating": 3, "comment": ""})
+        self.assertEqual(self.e.flag_at_risk_students([v], TODAY), [])
+        self.assertEqual(len(self.e.flag_at_risk_students([v], TODAY, rating_threshold=2.6)), 1)
+
+    # EP: levels and ordering (high before medium before low)
+    def test_ep_levels_and_order(self):
+        visits = [
+            dict(completed_visit("V001", "S003"), status="missed"),
+            dict(completed_visit("V002", "S001"), status="missed"),
+            dict(completed_visit("V003", "S001", "2026-11-20"), status="scheduled"),
+            dict(completed_visit("V004", "S002"), status="missed"),
+            dict(completed_visit("V005", "S002", "2026-11-20"), status="scheduled"),
+            dict(completed_visit("V006", "S002"), status="cancelled"),
+            dict(completed_visit("V007", "S002"), status="cancelled"),
+        ]
+        result = self.e.flag_at_risk_students(visits, TODAY)
+        self.assertEqual([r["student_id"] for r in result], ["S002", "S001", "S003"])
+        self.assertEqual([r["risk_level"] for r in result], ["high", "medium", "low"])
+
+    # EP: invalid parameters return []
+    def test_ep_invalid(self):
+        self.assertEqual(self.e.flag_at_risk_students(None, TODAY), [])
+        self.assertEqual(self.e.flag_at_risk_students([], "bad"), [])
+        self.assertEqual(self.e.flag_at_risk_students([], TODAY, rating_threshold="3"), [])
+        self.assertEqual(self.e.flag_at_risk_students([], TODAY, rating_threshold=True), [])
+        self.assertEqual(self.e.flag_at_risk_students([], TODAY, rating_threshold=0.5), [])
+        self.assertEqual(self.e.flag_at_risk_students([], TODAY, inactivity_days=0), [])
+        self.assertEqual(self.e.flag_at_risk_students(["x", {"status": "missed"}], TODAY), [])
+
+
 if __name__ == "__main__":
     unittest.main()
