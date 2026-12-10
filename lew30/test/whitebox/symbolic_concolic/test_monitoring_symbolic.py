@@ -194,5 +194,51 @@ class TestRecordFeedbackSymbolic(unittest.TestCase):
         self.assertFalse(e.record_feedback([visit(status="completed")], "V001", "tutor", 6)[0])
 
 
+class TestUpdateScheduleSymbolic(unittest.TestCase):
+    """VM05 update_visit_schedule. Symbols: A action, S status, R = len(reason),
+    G = days to current visit, C = reschedule count, H = days to new date,
+    W new date weekday, Q = clash exists."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+
+    def test_symbolic_paths(self):
+        e = self.e
+        # PC1: A not in {reschedule, cancel}                     -> reject
+        self.assertFalse(e.update_visit_schedule([visit()], "V001", "pause")[0])
+        # PC2: A valid AND S != scheduled                        -> reject
+        self.assertFalse(e.update_visit_schedule([visit(status="completed")], "V001", "cancel", reason="x")[0])
+        # PC3: A = cancel AND R = 0                              -> reject
+        self.assertFalse(e.update_visit_schedule([visit()], "V001", "cancel")[0])
+        # PC4: A = cancel AND R > 0                              -> accept, cancelled
+        self.assertTrue(e.update_visit_schedule([visit()], "V001", "cancel", reason="x")[0])
+        # PC5: A = reschedule AND G < 2                          -> reject
+        self.assertFalse(e.update_visit_schedule([visit(day="2026-12-02")], "V001", "reschedule", "2026-12-14")[0])
+        # PC6: G >= 2 AND C >= 2                                 -> reject
+        self.assertFalse(e.update_visit_schedule([visit(reschedule_count=2)], "V001", "reschedule", "2026-12-14")[0])
+        # PC7: C < 2 AND H <= 0                                  -> reject
+        self.assertFalse(e.update_visit_schedule([visit()], "V001", "reschedule", TODAY)[0])
+        # PC8: H > 0 AND W >= 5                                  -> reject
+        self.assertFalse(e.update_visit_schedule([visit()], "V001", "reschedule", "2026-12-13")[0])
+        # PC9: W < 5 AND Q                                       -> reject
+        clash = [visit(), visit("V002", day="2026-12-14")]
+        self.assertFalse(e.update_visit_schedule(clash, "V001", "reschedule", "2026-12-14")[0])
+        # PC10: W < 5 AND NOT Q                                  -> accept, C becomes C + 1
+        v = [visit(reschedule_count=1)]
+        self.assertTrue(e.update_visit_schedule(v, "V001", "reschedule", "2026-12-14")[0])
+        self.assertEqual(v[0]["reschedule_count"], 2)
+
+    def test_concolic_iterations(self):
+        e = self.e
+        # Run 1: G = 9, C = 0, H = 13, W = 0 -> accept
+        self.assertTrue(e.update_visit_schedule([visit()], "V001", "reschedule", "2026-12-14")[0])
+        # Negate 'C < 2' -> C = 2 -> reject
+        self.assertFalse(e.update_visit_schedule([visit(reschedule_count=2)], "V001", "reschedule", "2026-12-14")[0])
+        # Negate 'G >= 2' -> G = 1 -> reject
+        self.assertFalse(e.update_visit_schedule([visit(day="2026-12-02")], "V001", "reschedule", "2026-12-14")[0])
+        # Negate 'W < 5' -> W = 5 -> reject
+        self.assertFalse(e.update_visit_schedule([visit()], "V001", "reschedule", "2026-12-12")[0])
+
+
 if __name__ == "__main__":
     unittest.main()

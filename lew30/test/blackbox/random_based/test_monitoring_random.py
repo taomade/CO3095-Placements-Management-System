@@ -130,5 +130,34 @@ class TestRecordFeedbackRandom(unittest.TestCase):
                 self.assertIsNone(visits[0]["employer_feedback"])
 
 
+class TestUpdateScheduleRandom(unittest.TestCase):
+    """VM05 update_visit_schedule - random-based testing."""
+
+    def test_random_update_properties(self):
+        rng = random.Random(SEED + 5)
+        e = PlacementMonitoringEngine()
+        for _ in range(RUNS):
+            visit = {"visit_id": "V001", "application_id": "A001", "status": "scheduled",
+                     "visit_date": "2026-12-10", "reschedule_count": rng.randint(0, 3)}
+            visits = [visit]
+            action = rng.choice(["reschedule", "cancel", "move", None])
+            new_date = random_date(rng)
+            reason = rng.choice(["", "clash"])
+            before = visit["reschedule_count"]
+            ok, _ = e.update_visit_schedule(visits, "V001", action, new_date, reason, TODAY)
+            # Oracle: cancels need a reason; reschedules stay under the limit,
+            # land on a future weekday and bump the counter by exactly one.
+            if ok and visit["status"] == "cancelled":
+                self.assertEqual(reason, "clash")
+            elif ok:
+                self.assertLess(before, PlacementMonitoringEngine.MAX_RESCHEDULES)
+                self.assertEqual(visit["visit_date"], new_date)
+                self.assertGreater(new_date, TODAY)
+                self.assertEqual(visit["reschedule_count"], before + 1)
+            else:
+                self.assertEqual(visit["status"], "scheduled")
+                self.assertEqual(visit["visit_date"], "2026-12-10")
+
+
 if __name__ == "__main__":
     unittest.main()

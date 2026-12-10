@@ -313,3 +313,70 @@ class PlacementMonitoringEngine:
             visit["average_rating"] = round((tutor["rating"] + employer["rating"]) / 2.0, 2)
             return True, "Feedback saved; both reviews now recorded."
         return True, "{} feedback saved.".format(who.capitalize())
+
+    # VM05: Reschedule or cancel a scheduled visit
+    def update_visit_schedule(
+        self,
+        visits: List[Dict[str, Any]],
+        visit_id: str,
+        action: str,
+        new_date: Optional[str] = None,
+        reason: str = "",
+        current_date: str = "2026-12-01",
+    ) -> Tuple[bool, str]:
+        """Move a visit to a new date or cancel it, enforcing the rules."""
+        if not isinstance(visits, list):
+            return False, "Invalid visits list."
+
+        if not isinstance(action, str) or action.strip().lower() not in ("reschedule", "cancel"):
+            return False, "Action must be 'reschedule' or 'cancel'."
+        act = action.strip().lower()
+
+        visit = self._find(visits, visit_id)
+        if visit is None:
+            return False, "Visit not found."
+        if visit.get("status") != "scheduled":
+            return False, "Only scheduled visits can be changed."
+
+        if not isinstance(reason, str):
+            return False, "Reason must be text."
+        cleaned = reason.strip()
+
+        if act == "cancel":
+            if not cleaned:
+                return False, "A reason is required to cancel a visit."
+            visit["status"] = "cancelled"
+            visit["cancel_reason"] = cleaned
+            return True, "Visit {} cancelled.".format(visit_id)
+
+        if not self._valid_date(new_date) or not self._valid_date(current_date):
+            return False, "Dates must be valid YYYY-MM-DD strings."
+        if not self._valid_date(visit.get("visit_date")):
+            return False, "Stored visit date is invalid."
+
+        if self._days_between(current_date, visit["visit_date"]) < self.MIN_NOTICE_DAYS:
+            return False, "Visits need at least 2 days' notice to reschedule."
+        if int(visit.get("reschedule_count", 0) or 0) >= self.MAX_RESCHEDULES:
+            return False, "This visit has already been rescheduled twice."
+        if self._days_between(current_date, new_date) <= 0:
+            return False, "The new date must be in the future."
+        if new_date == visit["visit_date"]:
+            return False, "The new date is the same as the current date."
+        if self._is_weekend(new_date):
+            return False, "Visits cannot be booked at the weekend."
+
+        for other in visits:
+            if (
+                isinstance(other, dict)
+                and other is not visit
+                and other.get("application_id") == visit.get("application_id")
+                and other.get("status") != "cancelled"
+                and other.get("visit_date") == new_date
+            ):
+                return False, "Another visit is already booked on that date."
+
+        visit["visit_date"] = new_date
+        visit["reschedule_count"] = int(visit.get("reschedule_count", 0) or 0) + 1
+        if cleaned:
+            visit["reschedule_reason"] = cleaned
+        return True, "Visit {} moved to {}.".format(visit_id, new_date)
