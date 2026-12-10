@@ -264,3 +264,52 @@ class PlacementMonitoringEngine:
             reverse=bool(newest_first),
         )
         return result
+
+    # VM04: Record tutor or employer feedback on a completed visit
+    def record_feedback(
+        self,
+        visits: List[Dict[str, Any]],
+        visit_id: str,
+        role: str,
+        rating: int,
+        comment: str = "",
+    ) -> Tuple[bool, str]:
+        """Save a 1-5 rating and comment from the tutor or employer."""
+        if not isinstance(visits, list):
+            return False, "Invalid visits list."
+
+        if not isinstance(role, str) or role.strip().lower() not in ("tutor", "employer"):
+            return False, "Role must be 'tutor' or 'employer'."
+        who = role.strip().lower()
+
+        if isinstance(rating, bool) or not isinstance(rating, int):
+            return False, "Rating must be a whole number."
+        if rating < 1 or rating > 5:
+            return False, "Rating must be between 1 and 5."
+
+        if not isinstance(comment, str):
+            return False, "Comment must be text."
+        cleaned = comment.strip()
+        if len(cleaned) > self.MAX_NOTES_LENGTH:
+            return False, "Comment must be 500 characters or fewer."
+        if rating <= 2 and not cleaned:
+            return False, "A comment is required for ratings of 2 or below."
+
+        visit = self._find(visits, visit_id)
+        if visit is None:
+            return False, "Visit not found."
+        if visit.get("status") != "completed":
+            return False, "Feedback can only be given on completed visits."
+
+        key = "{}_feedback".format(who)
+        if visit.get(key):
+            return False, "{} feedback has already been recorded.".format(who.capitalize())
+
+        visit[key] = {"rating": rating, "comment": cleaned}
+
+        tutor = visit.get("tutor_feedback")
+        employer = visit.get("employer_feedback")
+        if isinstance(tutor, dict) and isinstance(employer, dict):
+            visit["average_rating"] = round((tutor["rating"] + employer["rating"]) / 2.0, 2)
+            return True, "Feedback saved; both reviews now recorded."
+        return True, "{} feedback saved.".format(who.capitalize())

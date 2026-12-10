@@ -187,5 +187,51 @@ class TestVisitHistorySpec(unittest.TestCase):
         self.assertEqual(ids, ["V002", "V003", "V001"])
 
 
+class TestRecordFeedbackSpec(unittest.TestCase):
+    """VM04 record_feedback - EP and BVA."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+        self.visits = [completed_visit()]
+
+    # EP: valid tutor then employer feedback, average calculated
+    def test_ep_both_roles(self):
+        ok, msg = self.e.record_feedback(self.visits, "V001", "Tutor", 4, "Good")
+        self.assertTrue(ok)
+        self.assertEqual(msg, "Tutor feedback saved.")
+        ok, msg = self.e.record_feedback(self.visits, "V001", "employer", 3)
+        self.assertTrue(ok)
+        self.assertEqual(self.visits[0]["average_rating"], 3.5)
+
+    # BVA: rating 0 / 1 / 5 / 6
+    def test_bva_rating(self):
+        self.assertFalse(self.e.record_feedback(self.visits, "V001", "tutor", 0, "x")[0])
+        self.assertTrue(self.e.record_feedback(self.visits, "V001", "tutor", 1, "Poor")[0])
+        self.assertTrue(self.e.record_feedback(self.visits, "V001", "employer", 5)[0])
+        self.assertFalse(self.e.record_feedback([completed_visit()], "V001", "tutor", 6)[0])
+
+    # BVA: rating 2 needs a comment, rating 3 does not
+    def test_bva_low_rating_comment(self):
+        self.assertFalse(self.e.record_feedback(self.visits, "V001", "tutor", 2, " ")[0])
+        self.assertTrue(self.e.record_feedback(self.visits, "V001", "tutor", 3)[0])
+
+    # EP: invalid role, rating type, comment type and length
+    def test_ep_invalid(self):
+        self.assertFalse(self.e.record_feedback(None, "V001", "tutor", 4)[0])
+        self.assertFalse(self.e.record_feedback(self.visits, "V001", "student", 4)[0])
+        self.assertFalse(self.e.record_feedback(self.visits, "V001", "tutor", 4.5)[0])
+        self.assertFalse(self.e.record_feedback(self.visits, "V001", "tutor", True)[0])
+        self.assertFalse(self.e.record_feedback(self.visits, "V001", "tutor", 4, 99)[0])
+        self.assertFalse(self.e.record_feedback(self.visits, "V001", "tutor", 4, "x" * 501)[0])
+
+    # EP: unknown visit, visit not completed, duplicate feedback
+    def test_ep_visit_state(self):
+        self.assertFalse(self.e.record_feedback(self.visits, "V999", "tutor", 4)[0])
+        scheduled = [dict(completed_visit(), status="scheduled")]
+        self.assertFalse(self.e.record_feedback(scheduled, "V001", "tutor", 4)[0])
+        self.e.record_feedback(self.visits, "V001", "tutor", 4)
+        self.assertFalse(self.e.record_feedback(self.visits, "V001", "tutor", 5)[0])
+
+
 if __name__ == "__main__":
     unittest.main()

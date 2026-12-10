@@ -180,5 +180,43 @@ class TestVisitHistoryWhiteBox(unittest.TestCase):
         self.assertEqual(self.e.get_visit_history(self.visits, newest_first=True)[0]["visit_id"], "V002")
 
 
+class TestRecordFeedbackWhiteBox(unittest.TestCase):
+    """VM04 record_feedback - statement, branch and condition coverage."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+
+    # Statement + branch: every return statement is reached
+    def test_branch_all_returns(self):
+        e = self.e
+        done = lambda: [visit(status="completed")]
+        self.assertIn("Invalid", e.record_feedback(None, "V001", "tutor", 4)[1])
+        self.assertIn("Role", e.record_feedback(done(), "V001", 5, 4)[1])
+        self.assertIn("whole", e.record_feedback(done(), "V001", "tutor", "4")[1])
+        self.assertIn("between", e.record_feedback(done(), "V001", "tutor", 9)[1])
+        self.assertIn("text", e.record_feedback(done(), "V001", "tutor", 4, [])[1])
+        self.assertIn("500", e.record_feedback(done(), "V001", "tutor", 4, "z" * 501)[1])
+        self.assertIn("required", e.record_feedback(done(), "V001", "tutor", 1)[1])
+        self.assertIn("not found", e.record_feedback(done(), "V009", "tutor", 4)[1])
+        self.assertIn("completed", e.record_feedback([visit()], "V001", "tutor", 4)[1])
+        filled = [visit(status="completed", employer_feedback={"rating": 3, "comment": ""})]
+        self.assertIn("already", e.record_feedback(filled, "V001", "employer", 4)[1])
+        self.assertIn("both", e.record_feedback(filled, "V001", "tutor", 5)[1])
+        self.assertEqual(filled[0]["average_rating"], 4.0)
+        self.assertIn("Employer feedback saved", e.record_feedback(done(), "V001", "employer", 4)[1])
+
+    # Condition coverage: (isinstance bool) OR (not int)
+    def test_condition_rating_type(self):
+        self.assertFalse(self.e.record_feedback([visit(status="completed")], "V001", "tutor", False)[0])  # T, -
+        self.assertFalse(self.e.record_feedback([visit(status="completed")], "V001", "tutor", 3.0)[0])    # F, T
+        self.assertTrue(self.e.record_feedback([visit(status="completed")], "V001", "tutor", 3)[0])       # F, F
+
+    # Condition coverage: (rating <= 2) AND (not cleaned)
+    def test_condition_low_rating(self):
+        self.assertTrue(self.e.record_feedback([visit(status="completed")], "V001", "tutor", 4)[0])         # F, T
+        self.assertTrue(self.e.record_feedback([visit(status="completed")], "V001", "tutor", 2, "late")[0])  # T, F
+        self.assertFalse(self.e.record_feedback([visit(status="completed")], "V001", "tutor", 2)[0])         # T, T
+
+
 if __name__ == "__main__":
     unittest.main()
