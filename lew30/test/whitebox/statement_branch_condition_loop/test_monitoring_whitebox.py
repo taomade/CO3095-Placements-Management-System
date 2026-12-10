@@ -140,5 +140,45 @@ class TestRecordOutcomeWhiteBox(unittest.TestCase):
         self.assertFalse(self.e.record_visit_outcome([visit()], "V001", "completed", "", "2026/12/10")[0])
 
 
+class TestVisitHistoryWhiteBox(unittest.TestCase):
+    """VM03 get_visit_history - branch, condition and loop coverage."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+        self.visits = [visit("V001", "completed", "2026-12-03"),
+                       visit("V002", "scheduled", "2026-12-20", visit_type="midpoint"),
+                       visit("V003", "missed", "2026-12-08", student_id="S002")]
+
+    # Branch: every guard clause returns []
+    def test_branch_guards(self):
+        e = self.e
+        self.assertEqual(e.get_visit_history("x"), [])
+        self.assertEqual(e.get_visit_history(self.visits, status="bad"), [])
+        self.assertEqual(e.get_visit_history(self.visits, visit_type="bad"), [])
+        self.assertEqual(e.get_visit_history(self.visits, date_from="bad"), [])
+        self.assertEqual(e.get_visit_history(self.visits, date_to="bad"), [])
+        self.assertEqual(e.get_visit_history(self.visits, date_from="2026-12-10", date_to="2026-12-01"), [])
+
+    # Loop coverage: 0 iterations, 1 iteration, many iterations
+    def test_loop(self):
+        self.assertEqual(self.e.get_visit_history([]), [])
+        self.assertEqual(len(self.e.get_visit_history([visit()])), 1)
+        self.assertEqual(len(self.e.get_visit_history(self.visits + ["skip"])), 3)
+
+    # Branch: each 'continue' inside the loop is taken
+    def test_branch_continue(self):
+        e = self.e
+        self.assertEqual([v["visit_id"] for v in e.get_visit_history(self.visits, student_id="S002")], ["V003"])
+        self.assertEqual([v["visit_id"] for v in e.get_visit_history(self.visits, status="scheduled")], ["V002"])
+        self.assertEqual([v["visit_id"] for v in e.get_visit_history(self.visits, visit_type="midpoint")], ["V002"])
+        self.assertEqual([v["visit_id"] for v in e.get_visit_history(self.visits, date_from="2026-12-08")], ["V003", "V002"])
+        self.assertEqual([v["visit_id"] for v in e.get_visit_history(self.visits, date_to="2026-12-08")], ["V001", "V003"])
+
+    # Condition coverage for the range check: from only / to only / both valid
+    def test_condition_range(self):
+        self.assertEqual(len(self.e.get_visit_history(self.visits, date_from="2026-12-01", date_to="2026-12-31")), 3)
+        self.assertEqual(self.e.get_visit_history(self.visits, newest_first=True)[0]["visit_id"], "V002")
+
+
 if __name__ == "__main__":
     unittest.main()

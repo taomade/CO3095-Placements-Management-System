@@ -142,5 +142,50 @@ class TestRecordOutcomeSpec(unittest.TestCase):
         self.assertFalse(self.e.record_visit_outcome(self.visits, "V001", "missed", "late", "2026-12-10")[0])
 
 
+class TestVisitHistorySpec(unittest.TestCase):
+    """VM03 get_visit_history - EP and BVA on filters."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+        self.visits = [
+            completed_visit("V001", "S001", "2026-12-03"),
+            dict(completed_visit("V002", "S001", "2027-01-14"), status="scheduled", visit_type="midpoint"),
+            completed_visit("V003", "S002", "2026-12-04"),
+        ]
+
+    # EP: no filters returns everything sorted by date
+    def test_ep_all(self):
+        ids = [v["visit_id"] for v in self.e.get_visit_history(self.visits)]
+        self.assertEqual(ids, ["V001", "V003", "V002"])
+
+    # EP: each filter on its own and combined
+    def test_ep_filters(self):
+        self.assertEqual(len(self.e.get_visit_history(self.visits, student_id="S001")), 2)
+        self.assertEqual(len(self.e.get_visit_history(self.visits, status="completed")), 2)
+        self.assertEqual(len(self.e.get_visit_history(self.visits, visit_type="midpoint")), 1)
+        self.assertEqual(len(self.e.get_visit_history(self.visits, student_id="S001", status="completed")), 1)
+        self.assertEqual(self.e.get_visit_history(self.visits, student_id="S999"), [])
+
+    # EP: invalid filters return []
+    def test_ep_invalid_filters(self):
+        self.assertEqual(self.e.get_visit_history(None), [])
+        self.assertEqual(self.e.get_visit_history(self.visits, status="done"), [])
+        self.assertEqual(self.e.get_visit_history(self.visits, visit_type="extra"), [])
+        self.assertEqual(self.e.get_visit_history(self.visits, date_from="12/01/2026"), [])
+        self.assertEqual(self.e.get_visit_history(self.visits, date_to="bad"), [])
+
+    # BVA: date range edges are inclusive; from > to is invalid
+    def test_bva_date_range(self):
+        self.assertEqual(len(self.e.get_visit_history(self.visits, date_from="2026-12-03", date_to="2026-12-04")), 2)
+        self.assertEqual(len(self.e.get_visit_history(self.visits, date_from="2026-12-04")), 2)
+        self.assertEqual(len(self.e.get_visit_history(self.visits, date_to="2026-12-02")), 0)
+        self.assertEqual(self.e.get_visit_history(self.visits, date_from="2026-12-05", date_to="2026-12-04"), [])
+
+    # EP: newest_first reverses the order
+    def test_ep_newest_first(self):
+        ids = [v["visit_id"] for v in self.e.get_visit_history(self.visits, newest_first=True)]
+        self.assertEqual(ids, ["V002", "V003", "V001"])
+
+
 if __name__ == "__main__":
     unittest.main()

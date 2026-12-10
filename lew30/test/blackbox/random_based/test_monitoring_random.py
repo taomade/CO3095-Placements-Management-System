@@ -74,5 +74,35 @@ class TestRecordOutcomeRandom(unittest.TestCase):
                 self.assertEqual(visits[0]["status"], "scheduled")
 
 
+class TestVisitHistoryRandom(unittest.TestCase):
+    """VM03 get_visit_history - random-based testing."""
+
+    def test_random_history_properties(self):
+        rng = random.Random(SEED + 3)
+        e = PlacementMonitoringEngine()
+        statuses = list(PlacementMonitoringEngine.VISIT_STATUSES)
+        for _ in range(RUNS // 3):
+            visits = []
+            for n in range(rng.randint(0, 8)):
+                visits.append({"visit_id": "V{:03d}".format(n + 1),
+                               "student_id": rng.choice(["S001", "S002"]),
+                               "status": rng.choice(statuses),
+                               "visit_type": rng.choice(["initial", "midpoint", "final"]),
+                               "visit_date": random_date(rng) or "2026-12-01"})
+            student = rng.choice([None, "S001", "S002"])
+            status = rng.choice([None] + statuses)
+            result = e.get_visit_history(visits, student_id=student, status=status)
+            # Oracle: result is a sorted subset matching every filter.
+            self.assertLessEqual(len(result), len(visits))
+            for v in result:
+                self.assertIn(v, visits)
+                if student is not None:
+                    self.assertEqual(v["student_id"], student)
+                if status is not None:
+                    self.assertEqual(v["status"], status)
+            keys = [(str(v["visit_date"]), v["visit_id"]) for v in result]
+            self.assertEqual(keys, sorted(keys))
+
+
 if __name__ == "__main__":
     unittest.main()
