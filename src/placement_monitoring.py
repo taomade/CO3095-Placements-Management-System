@@ -1,0 +1,174 @@
+"""Placement monitoring, visits and assessments engine (Module 4)."""
+
+import json
+import os
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple
+
+DATA_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "data",
+    "visits.json",
+)
+
+
+class PlacementMonitoringEngine:
+    """Schedules visits, records outcomes and feedback, and flags risk."""
+
+    VISIT_TYPES = ("initial", "midpoint", "final")
+    VISIT_STATUSES = ("scheduled", "completed", "missed", "cancelled")
+    PREVIOUS_TYPE = {"midpoint": "initial", "final": "midpoint"}
+    MAX_DAYS_AHEAD = 365
+    MAX_NOTES_LENGTH = 500
+    MIN_NOTICE_DAYS = 2
+    MAX_RESCHEDULES = 2
+
+    # ------------------------------------------------------------------
+    # Persistence helpers (serialised text file storage)
+    # ------------------------------------------------------------------
+    def load_visits(self, path: str = DATA_PATH) -> List[Dict[str, Any]]:
+        """Load visit records from the JSON file, or [] if unavailable."""
+        if not os.path.exists(path):
+            return []
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (ValueError, OSError):
+            return []
+        return data if isinstance(data, list) else []
+
+    def save_visits(self, visits: List[Dict[str, Any]], path: str = DATA_PATH) -> bool:
+        """Write visit records to the JSON file. Returns True on success."""
+        if not isinstance(visits, list):
+            return False
+        try:
+            folder = os.path.dirname(path)
+            if folder:
+                os.makedirs(folder, exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(visits, handle, indent=2)
+            return True
+        except OSError:
+            return False
+
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _valid_date(value: Any) -> bool:
+        """Return True if value is a real date written as YYYY-MM-DD."""
+        if not isinstance(value, str) or len(value) != 10:
+            return False
+        try:
+            datetime.strptime(value, "%Y-%m-%d")
+        except ValueError:
+            return False
+        return True
+
+    @staticmethod
+    def _days_between(start: str, end: str) -> int:
+        """Whole days from start to end (negative if end is earlier)."""
+        first = datetime.strptime(start, "%Y-%m-%d")
+        second = datetime.strptime(end, "%Y-%m-%d")
+        return (second - first).days
+
+    @staticmethod
+    def _is_weekend(value: str) -> bool:
+        """Return True if the YYYY-MM-DD date is a Saturday or Sunday."""
+        return datetime.strptime(value, "%Y-%m-%d").weekday() >= 5
+
+    @staticmethod
+    def _find(visits: Any, visit_id: Any) -> Optional[Dict[str, Any]]:
+        """Return the visit with the given visit_id, or None."""
+        if not isinstance(visits, list):
+            return None
+        for visit in visits:
+            if isinstance(visit, dict) and visit.get("visit_id") == visit_id:
+                return visit
+        return None
+
+    @staticmethod
+    def _next_visit_id(visits: List[Dict[str, Any]]) -> str:
+        """Generate the next free visit ID such as V001."""
+        highest = 0
+        for visit in visits:
+            if not isinstance(visit, dict):
+                continue
+            raw = str(visit.get("visit_id", ""))
+            if raw.startswith("V") and raw[1:].isdigit():
+                highest = max(highest, int(raw[1:]))
+        return "V{:03d}".format(highest + 1)
+
+    # VM01: Schedule a visit for an accepted placement
+    def schedule_visit(
+        self,
+        visits: List[Dict[str, Any]],
+        application: Dict[str, Any],
+        visit_date: str,
+        visit_type: str,
+        current_date: str = "2026-12-01",
+    ) -> Tuple[bool, str]:
+        """Book a monitoring visit after validating status, date and order."""
+        if not isinstance(visits, list) or not isinstance(application, dict):
+            return False, "Invalid visits or application record."
+
+        if str(application.get("status", "")).strip().lower() != "accepted":
+            return False, "Visits can only be scheduled for accepted applications."
+
+        app_id = str(application.get("application_id", "")).strip()
+        if not app_id:
+            return False, "Application has no application_id."
+
+        if not isinstance(visit_type, str) or visit_type.strip().lower() not in self.VISIT_TYPES:
+            return False, "Visit type must be initial, midpoint or final."
+        v_type = visit_type.strip().lower()
+
+        if not self._valid_date(visit_date) or not self._valid_date(current_date):
+            return False, "Dates must be valid YYYY-MM-DD strings."
+
+        days_ahead = self._days_between(current_date, visit_date)
+        if days_ahead < 0:
+            return False, "Visit date cannot be in the past."
+        if days_ahead > self.MAX_DAYS_AHEAD:
+            return False, "Visit date is more than a year ahead."
+        if self._is_weekend(visit_date):
+            return False, "Visits cannot be booked at the weekend."
+
+        active = [
+            v for v in visits
+            if isinstance(v, dict)
+            and v.get("application_id") == app_id
+            and v.get("status") != "cancelled"
+        ]
+        for visit in active:
+            if visit.get("visit_type") == v_type:
+                return False, "A {} visit is already booked.".format(v_type)
+            if visit.get("visit_date") == visit_date:
+                return False, "Another visit is already booked on that date."
+
+        previous = self.PREVIOUS_TYPE.get(v_type)
+        if previous is not None:
+            earlier = [v for v in active if v.get("visit_type") == previous]
+            if not earlier:
+                return False, "Book the {} visit first.".format(previous)
+            if str(earlier[0].get("visit_date", "")) >= visit_date:
+                return False, "The {} visit must be after the {} visit.".format(v_type, previous)
+
+        visit_id = self._next_visit_id(visits)
+        visits.append(
+            {
+                "visit_id": visit_id,
+                "application_id": app_id,
+                "student_id": application.get("student_id"),
+                "placement_id": application.get("placement_id"),
+                "visit_date": visit_date,
+                "visit_type": v_type,
+                "status": "scheduled",
+                "notes": "",
+                "reschedule_count": 0,
+                "tutor_feedback": None,
+                "employer_feedback": None,
+                "at_risk": False,
+            }
+        )
+        return True, "Visit {} scheduled.".format(visit_id)
