@@ -172,3 +172,47 @@ class PlacementMonitoringEngine:
             }
         )
         return True, "Visit {} scheduled.".format(visit_id)
+
+    # VM02: Record the outcome of a visit
+    def record_visit_outcome(
+        self,
+        visits: List[Dict[str, Any]],
+        visit_id: str,
+        outcome: str,
+        notes: str = "",
+        current_date: str = "2026-12-01",
+    ) -> Tuple[bool, str]:
+        """Mark a scheduled visit as completed or missed."""
+        if not isinstance(visits, list):
+            return False, "Invalid visits list."
+
+        if not isinstance(outcome, str) or outcome.strip().lower() not in ("completed", "missed"):
+            return False, "Outcome must be 'completed' or 'missed'."
+        result = outcome.strip().lower()
+
+        visit = self._find(visits, visit_id)
+        if visit is None:
+            return False, "Visit not found."
+
+        if visit.get("status") != "scheduled":
+            return False, "Only scheduled visits can be updated."
+
+        if not self._valid_date(visit.get("visit_date")) or not self._valid_date(current_date):
+            return False, "Dates must be valid YYYY-MM-DD strings."
+
+        if self._days_between(current_date, visit["visit_date"]) > 0:
+            return False, "Cannot record an outcome before the visit date."
+
+        if not isinstance(notes, str):
+            return False, "Notes must be text."
+        cleaned = notes.strip()
+        if len(cleaned) > self.MAX_NOTES_LENGTH:
+            return False, "Notes must be 500 characters or fewer."
+
+        if result == "missed" and not cleaned:
+            return False, "A reason is required when a visit is missed."
+
+        visit["status"] = result
+        visit["notes"] = cleaned
+        visit["outcome_date"] = current_date
+        return True, "Visit {} marked {}.".format(visit_id, result)

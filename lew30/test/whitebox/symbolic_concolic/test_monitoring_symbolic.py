@@ -74,5 +74,48 @@ class TestScheduleVisitSymbolic(unittest.TestCase):
         self.assertFalse(e.schedule_visit([], app(), "2026-11-30", "initial", TODAY)[0])
 
 
+class TestRecordOutcomeSymbolic(unittest.TestCase):
+    """VM02 record_visit_outcome. Symbols: O outcome, F visit found, S status,
+    G = days from today to visit date, N = len(notes)."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+
+    def test_symbolic_paths(self):
+        e = self.e
+        day = "2026-12-10"
+        # PC1: O not in {completed, missed}                      -> reject
+        self.assertFalse(e.record_visit_outcome([visit()], "V001", "late", "", day)[0])
+        # PC2: O valid AND NOT F                                 -> reject
+        self.assertFalse(e.record_visit_outcome([visit()], "V404", "completed", "", day)[0])
+        # PC3: O valid AND F AND S != scheduled                  -> reject
+        self.assertFalse(e.record_visit_outcome([visit(status="completed")], "V001", "completed", "", day)[0])
+        # PC4: ... AND S = scheduled AND G > 0                   -> reject
+        self.assertFalse(e.record_visit_outcome([visit()], "V001", "completed", "", "2026-12-09")[0])
+        # PC5: ... AND G <= 0 AND N > 500                        -> reject
+        self.assertFalse(e.record_visit_outcome([visit()], "V001", "completed", "n" * 501, day)[0])
+        # PC6: ... AND N <= 500 AND O = missed AND N = 0         -> reject
+        self.assertFalse(e.record_visit_outcome([visit()], "V001", "missed", "", day)[0])
+        # PC7: ... AND O = missed AND N > 0                      -> accept, status missed
+        v = [visit()]
+        self.assertTrue(e.record_visit_outcome(v, "V001", "missed", "sick", day)[0])
+        self.assertEqual(v[0]["status"], "missed")
+        # PC8: ... AND O = completed                             -> accept, status completed
+        v = [visit()]
+        self.assertTrue(e.record_visit_outcome(v, "V001", "completed", "", day)[0])
+        self.assertEqual(v[0]["outcome_date"], day)
+
+    def test_concolic_iterations(self):
+        e = self.e
+        # Run 1: O=completed, G=0, N=0 -> accept
+        self.assertTrue(e.record_visit_outcome([visit()], "V001", "completed", "", "2026-12-10")[0])
+        # Negate 'O = completed' -> O = missed with N = 0 -> reject
+        self.assertFalse(e.record_visit_outcome([visit()], "V001", "missed", "", "2026-12-10")[0])
+        # Negate 'N = 0'          -> N = 1                 -> accept
+        self.assertTrue(e.record_visit_outcome([visit()], "V001", "missed", "x", "2026-12-10")[0])
+        # Negate 'G <= 0'         -> G = 1                 -> reject
+        self.assertFalse(e.record_visit_outcome([visit()], "V001", "missed", "x", "2026-12-09")[0])
+
+
 if __name__ == "__main__":
     unittest.main()
