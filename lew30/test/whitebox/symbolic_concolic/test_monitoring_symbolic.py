@@ -240,5 +240,43 @@ class TestUpdateScheduleSymbolic(unittest.TestCase):
         self.assertFalse(e.update_visit_schedule([visit()], "V001", "reschedule", "2026-12-12")[0])
 
 
+class TestFlagAtRiskSymbolic(unittest.TestCase):
+    """VM06 flag_at_risk_students. Symbols per student: M missed, X cancelled,
+    O overdue, A average rating, L = days since last completed visit.
+    Reasons r = [M>=1] + [X>=2] + [O>=1] + [A<2.5] + [L>60]."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+
+    def test_symbolic_paths(self):
+        e = self.e
+        # PC1: M=0 AND X<2 AND O=0 AND (no ratings) AND L<=60    -> r=0, not flagged
+        self.assertEqual(e.flag_at_risk_students([visit(status="completed", day="2026-11-20")], TODAY), [])
+        # PC2: M>=1 only                                         -> r=1, low
+        self.assertEqual(e.flag_at_risk_students([visit(status="missed")], TODAY)[0]["risk_level"], "low")
+        # PC3: M>=1 AND O>=1                                     -> r=2, medium
+        both = [visit("V001", "missed"), visit("V002", "scheduled", "2026-11-20")]
+        self.assertEqual(e.flag_at_risk_students(both, TODAY)[0]["risk_level"], "medium")
+        # PC4: M>=1 AND O>=1 AND X>=2                            -> r=3, high
+        three = both + [visit("V003", "cancelled"), visit("V004", "cancelled")]
+        self.assertEqual(e.flag_at_risk_students(three, TODAY)[0]["risk_level"], "high")
+        # PC5: A < 2.5 only (A = 2)                              -> r=1, low
+        rated = [visit(status="completed", day="2026-11-25", tutor_feedback={"rating": 2})]
+        self.assertEqual(len(e.flag_at_risk_students(rated, TODAY)), 1)
+        # PC6: L > 60 only (L = 61)                              -> r=1, low
+        self.assertEqual(len(e.flag_at_risk_students([visit(status="completed", day="2026-10-01")], TODAY)), 1)
+
+    def test_concolic_iterations(self):
+        e = self.e
+        # Run 1: L = 60 -> r = 0 -> []
+        self.assertEqual(e.flag_at_risk_students([visit(status="completed", day="2026-10-02")], TODAY), [])
+        # Negate 'L <= 60' -> L = 61 -> flagged
+        self.assertEqual(len(e.flag_at_risk_students([visit(status="completed", day="2026-10-01")], TODAY)), 1)
+        # Run 2: X = 1 -> []; negate 'X < 2' -> X = 2 -> flagged
+        self.assertEqual(e.flag_at_risk_students([visit(status="cancelled")], TODAY), [])
+        two = [visit("V001", "cancelled"), visit("V002", "cancelled")]
+        self.assertEqual(len(e.flag_at_risk_students(two, TODAY)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -380,3 +380,80 @@ class PlacementMonitoringEngine:
         if cleaned:
             visit["reschedule_reason"] = cleaned
         return True, "Visit {} moved to {}.".format(visit_id, new_date)
+
+    # VM06: Flag students who are at risk on their placement
+    def flag_at_risk_students(
+        self,
+        visits: List[Dict[str, Any]],
+        current_date: str = "2026-12-01",
+        rating_threshold: float = 2.5,
+        inactivity_days: int = 60,
+    ) -> List[Dict[str, Any]]:
+        """Return at-risk students with reasons and a risk level."""
+        if not isinstance(visits, list) or not self._valid_date(current_date):
+            return []
+        if isinstance(rating_threshold, bool) or not isinstance(rating_threshold, (int, float)):
+            return []
+        if rating_threshold < 1 or rating_threshold > 5:
+            return []
+        if isinstance(inactivity_days, bool) or not isinstance(inactivity_days, int) or inactivity_days <= 0:
+            return []
+
+        by_student: Dict[str, List[Dict[str, Any]]] = {}
+        for visit in visits:
+            if not isinstance(visit, dict) or not visit.get("student_id"):
+                continue
+            by_student.setdefault(str(visit["student_id"]), []).append(visit)
+
+        flagged: List[Dict[str, Any]] = []
+        for s_id, records in by_student.items():
+            missed = 0
+            cancelled = 0
+            overdue = 0
+            ratings: List[int] = []
+            last_completed = ""
+            for visit in records:
+                status = visit.get("status")
+                day = str(visit.get("visit_date", ""))
+                if status == "missed":
+                    missed += 1
+                elif status == "cancelled":
+                    cancelled += 1
+                elif status == "completed":
+                    if day > last_completed:
+                        last_completed = day
+                elif status == "scheduled" and self._valid_date(day) and day < current_date:
+                    overdue += 1
+                for key in ("tutor_feedback", "employer_feedback"):
+                    feedback = visit.get(key)
+                    if isinstance(feedback, dict) and isinstance(feedback.get("rating"), int):
+                        ratings.append(feedback["rating"])
+
+            reasons: List[str] = []
+            if missed >= 1:
+                reasons.append("Missed {} visit(s).".format(missed))
+            if cancelled >= 2:
+                reasons.append("Cancelled {} visits.".format(cancelled))
+            if overdue >= 1:
+                reasons.append("{} overdue visit(s) with no outcome.".format(overdue))
+            if ratings and sum(ratings) / len(ratings) < rating_threshold:
+                reasons.append("Average rating below {}.".format(rating_threshold))
+            if self._valid_date(last_completed) and self._days_between(last_completed, current_date) > inactivity_days:
+                reasons.append("No completed visit in over {} days.".format(inactivity_days))
+
+            for visit in records:
+                visit["at_risk"] = bool(reasons)
+            if not reasons:
+                continue
+
+            if len(reasons) >= 3:
+                level = "high"
+            elif len(reasons) == 2:
+                level = "medium"
+            else:
+                level = "low"
+            flagged.append({"student_id": s_id, "risk_level": level, "reasons": reasons})
+
+        rank = {"high": 0, "medium": 1, "low": 2}
+        flagged.sort(key=lambda item: (rank[item["risk_level"]], item["student_id"]))
+        return flagged
