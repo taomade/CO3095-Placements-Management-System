@@ -218,5 +218,59 @@ class TestRecordFeedbackWhiteBox(unittest.TestCase):
         self.assertFalse(self.e.record_feedback([visit(status="completed")], "V001", "tutor", 2)[0])         # T, T
 
 
+class TestUpdateScheduleWhiteBox(unittest.TestCase):
+    """VM05 update_visit_schedule - statement, branch, condition and loop coverage."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+
+    # Statement + branch: every return statement is reached
+    def test_branch_all_returns(self):
+        e = self.e
+        self.assertIn("Invalid", e.update_visit_schedule(None, "V001", "cancel")[1])
+        self.assertIn("Action", e.update_visit_schedule([visit()], "V001", None)[1])
+        self.assertIn("not found", e.update_visit_schedule([visit()], "V002", "cancel")[1])
+        self.assertIn("Only scheduled", e.update_visit_schedule([visit(status="missed")], "V001", "cancel")[1])
+        self.assertIn("text", e.update_visit_schedule([visit()], "V001", "cancel", reason=None)[1])
+        self.assertIn("required", e.update_visit_schedule([visit()], "V001", "cancel")[1])
+        self.assertIn("cancelled", e.update_visit_schedule([visit()], "V001", "cancel", reason="ill")[1])
+        self.assertIn("valid", e.update_visit_schedule([visit()], "V001", "reschedule", None)[1])
+        self.assertIn("Stored", e.update_visit_schedule([visit(day="x")], "V001", "reschedule", "2026-12-14")[1])
+        self.assertIn("notice", e.update_visit_schedule([visit(day="2026-12-02")], "V001", "reschedule", "2026-12-14")[1])
+        self.assertIn("twice", e.update_visit_schedule([visit(reschedule_count=2)], "V001", "reschedule", "2026-12-14")[1])
+        self.assertIn("future", e.update_visit_schedule([visit()], "V001", "reschedule", "2026-11-30")[1])
+        self.assertIn("same", e.update_visit_schedule([visit()], "V001", "reschedule", "2026-12-10")[1])
+        self.assertIn("weekend", e.update_visit_schedule([visit()], "V001", "reschedule", "2026-12-19")[1])
+        self.assertIn("moved", e.update_visit_schedule([visit()], "V001", "reschedule", "2026-12-14")[1])
+
+    # Condition: new_date invalid (T, -) / current_date invalid (F, T)
+    def test_condition_dates(self):
+        self.assertFalse(self.e.update_visit_schedule([visit()], "V001", "reschedule", "bad", "", TODAY)[0])
+        self.assertFalse(self.e.update_visit_schedule([visit()], "V001", "reschedule", "2026-12-14", "", "bad")[0])
+
+    # Condition coverage of the clash check: each conjunct false once, then all true
+    def test_condition_clash(self):
+        base = visit()
+        others = [
+            "x",                                                       # not a dict
+            visit("V002", application_id="A999", day="2026-12-14"),   # other application
+            visit("V003", status="cancelled", day="2026-12-14"),     # cancelled
+            visit("V004", day="2026-12-15"),                          # different date
+        ]
+        self.assertTrue(self.e.update_visit_schedule([base] + others, "V001", "reschedule", "2026-12-14")[0])
+        clash = [visit(), visit("V002", day="2026-12-14")]
+        self.assertIn("Another", self.e.update_visit_schedule(clash, "V001", "reschedule", "2026-12-14")[1])
+
+    # Branch: reason stored only when given; missing counter treated as 0
+    def test_branch_reason_and_counter(self):
+        v = visit()
+        del v["reschedule_count"]
+        self.assertTrue(self.e.update_visit_schedule([v], "V001", "reschedule", "2026-12-14")[0])
+        self.assertNotIn("reschedule_reason", v)
+        self.assertEqual(v["reschedule_count"], 1)
+        self.assertTrue(self.e.update_visit_schedule([v], "V001", "reschedule", "2026-12-15", "Clash")[0])
+        self.assertEqual(v["reschedule_reason"], "Clash")
+
+
 if __name__ == "__main__":
     unittest.main()

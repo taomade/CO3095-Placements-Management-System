@@ -233,5 +233,60 @@ class TestRecordFeedbackSpec(unittest.TestCase):
         self.assertFalse(self.e.record_feedback(self.visits, "V001", "tutor", 5)[0])
 
 
+class TestUpdateScheduleSpec(unittest.TestCase):
+    """VM05 update_visit_schedule - EP and BVA."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+        self.visits = []
+        self.e.schedule_visit(self.visits, ACCEPTED, "2026-12-10", "initial", TODAY)
+
+    # EP: valid reschedule
+    def test_ep_reschedule(self):
+        ok, msg = self.e.update_visit_schedule(self.visits, "V001", "reschedule", "2026-12-15", "Clash", TODAY)
+        self.assertTrue(ok)
+        self.assertEqual(self.visits[0]["visit_date"], "2026-12-15")
+        self.assertEqual(self.visits[0]["reschedule_count"], 1)
+
+    # EP: cancel with / without reason
+    def test_ep_cancel(self):
+        self.assertFalse(self.e.update_visit_schedule(self.visits, "V001", "cancel", reason=" ")[0])
+        self.assertTrue(self.e.update_visit_schedule(self.visits, "V001", "CANCEL", reason="Ill")[0])
+        self.assertEqual(self.visits[0]["status"], "cancelled")
+
+    # EP: invalid action, visit, reason and dates
+    def test_ep_invalid(self):
+        self.assertFalse(self.e.update_visit_schedule(None, "V001", "cancel", reason="x")[0])
+        self.assertFalse(self.e.update_visit_schedule(self.visits, "V001", "delete")[0])
+        self.assertFalse(self.e.update_visit_schedule(self.visits, "V999", "cancel", reason="x")[0])
+        self.assertFalse(self.e.update_visit_schedule(self.visits, "V001", "cancel", reason=7)[0])
+        self.assertFalse(self.e.update_visit_schedule(self.visits, "V001", "reschedule", "15-12-2026")[0])
+
+    # BVA: notice of 1 day (invalid) / 2 days (valid)
+    def test_bva_notice(self):
+        self.assertFalse(self.e.update_visit_schedule(self.visits, "V001", "reschedule", "2026-12-15", "", "2026-12-09")[0])
+        self.assertTrue(self.e.update_visit_schedule(self.visits, "V001", "reschedule", "2026-12-15", "", "2026-12-08")[0])
+
+    # BVA: new date today (invalid) / tomorrow (valid); weekend and same date
+    def test_bva_new_date(self):
+        self.assertFalse(self.e.update_visit_schedule(self.visits, "V001", "reschedule", TODAY, "", TODAY)[0])
+        self.assertFalse(self.e.update_visit_schedule(self.visits, "V001", "reschedule", "2026-12-10", "", TODAY)[0])
+        self.assertFalse(self.e.update_visit_schedule(self.visits, "V001", "reschedule", "2026-12-12", "", TODAY)[0])
+        self.assertTrue(self.e.update_visit_schedule(self.visits, "V001", "reschedule", "2026-12-02", "", TODAY)[0])
+
+    # BVA: 2 reschedules allowed, the 3rd is rejected
+    def test_bva_reschedule_limit(self):
+        self.assertTrue(self.e.update_visit_schedule(self.visits, "V001", "reschedule", "2026-12-14")[0])
+        self.assertTrue(self.e.update_visit_schedule(self.visits, "V001", "reschedule", "2026-12-15")[0])
+        self.assertFalse(self.e.update_visit_schedule(self.visits, "V001", "reschedule", "2026-12-16")[0])
+
+    # EP: clash with another visit; non-scheduled visit
+    def test_ep_clash_and_state(self):
+        self.visits.append(dict(completed_visit("V002", day="2026-12-17"), status="scheduled", visit_type="midpoint"))
+        self.assertFalse(self.e.update_visit_schedule(self.visits, "V001", "reschedule", "2026-12-17")[0])
+        self.e.update_visit_schedule(self.visits, "V001", "cancel", reason="x")
+        self.assertFalse(self.e.update_visit_schedule(self.visits, "V001", "cancel", reason="x")[0])
+
+
 if __name__ == "__main__":
     unittest.main()
