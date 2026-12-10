@@ -216,3 +216,51 @@ class PlacementMonitoringEngine:
         visit["notes"] = cleaned
         visit["outcome_date"] = current_date
         return True, "Visit {} marked {}.".format(visit_id, result)
+
+    # VM03: View and filter visit history
+    def get_visit_history(
+        self,
+        visits: List[Dict[str, Any]],
+        student_id: Optional[str] = None,
+        status: Optional[str] = None,
+        visit_type: Optional[str] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        newest_first: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """Return visits matching every filter given, sorted by date."""
+        if not isinstance(visits, list):
+            return []
+        if status is not None and status not in self.VISIT_STATUSES:
+            return []
+        if visit_type is not None and visit_type not in self.VISIT_TYPES:
+            return []
+        if date_from is not None and not self._valid_date(date_from):
+            return []
+        if date_to is not None and not self._valid_date(date_to):
+            return []
+        if date_from is not None and date_to is not None and date_from > date_to:
+            return []
+
+        result: List[Dict[str, Any]] = []
+        for visit in visits:
+            if not isinstance(visit, dict):
+                continue
+            if student_id is not None and visit.get("student_id") != student_id:
+                continue
+            if status is not None and visit.get("status") != status:
+                continue
+            if visit_type is not None and visit.get("visit_type") != visit_type:
+                continue
+            day = str(visit.get("visit_date", ""))
+            if date_from is not None and day < date_from:
+                continue
+            if date_to is not None and day > date_to:
+                continue
+            result.append(visit)
+
+        result.sort(
+            key=lambda v: (str(v.get("visit_date", "")), str(v.get("visit_id", ""))),
+            reverse=bool(newest_first),
+        )
+        return result

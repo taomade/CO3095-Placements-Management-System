@@ -117,5 +117,39 @@ class TestRecordOutcomeSymbolic(unittest.TestCase):
         self.assertFalse(e.record_visit_outcome([visit()], "V001", "missed", "x", "2026-12-09")[0])
 
 
+class TestVisitHistorySymbolic(unittest.TestCase):
+    """VM03 get_visit_history. Symbols: s student filter, t status filter,
+    a = date_from, b = date_to; per visit: vs, vt, vd."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+        self.visits = [visit("V001", "completed", "2026-12-03"),
+                       visit("V002", "scheduled", "2026-12-20", student_id="S002")]
+
+    def test_symbolic_paths(self):
+        e = self.e
+        # PC1: t given AND t not in STATUSES                    -> []
+        self.assertEqual(e.get_visit_history(self.visits, status="x"), [])
+        # PC2: a and b valid AND a > b                           -> []
+        self.assertEqual(e.get_visit_history(self.visits, date_from="2026-12-31", date_to="2026-12-01"), [])
+        # PC3: all filters None                                  -> every visit, sorted
+        self.assertEqual(len(e.get_visit_history(self.visits)), 2)
+        # PC4: s given AND vs != s for V001, vs = s for V002     -> [V002]
+        self.assertEqual(e.get_visit_history(self.visits, student_id="S002")[0]["visit_id"], "V002")
+        # PC5: a given AND vd < a for V001, vd >= a for V002     -> [V002]
+        self.assertEqual(len(e.get_visit_history(self.visits, date_from="2026-12-04")), 1)
+        # PC6: b given AND vd > b for V002                       -> [V001]
+        self.assertEqual(e.get_visit_history(self.visits, date_to="2026-12-10")[0]["visit_id"], "V001")
+
+    def test_concolic_iterations(self):
+        e = self.e
+        # Run 1: t = completed -> V001 kept, V002 skipped (vt != t)
+        self.assertEqual(len(e.get_visit_history(self.visits, status="completed")), 1)
+        # Negate 'vt != t' for V002 -> t = scheduled -> V002 kept
+        self.assertEqual(e.get_visit_history(self.visits, status="scheduled")[0]["visit_id"], "V002")
+        # Negate 'a <= b' -> a > b -> []
+        self.assertEqual(e.get_visit_history(self.visits, date_from="2026-12-05", date_to="2026-12-04"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
