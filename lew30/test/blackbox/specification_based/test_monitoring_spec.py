@@ -97,5 +97,50 @@ class TestScheduleVisitSpec(unittest.TestCase):
         self.assertEqual(msg, "Visit V002 scheduled.")
 
 
+class TestRecordOutcomeSpec(unittest.TestCase):
+    """VM02 record_visit_outcome - EP and BVA."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+        self.visits = []
+        self.e.schedule_visit(self.visits, ACCEPTED, "2026-12-10", "initial", TODAY)
+
+    # EP: valid completed outcome on the visit day
+    def test_ep_completed(self):
+        ok, _ = self.e.record_visit_outcome(self.visits, "V001", "Completed", " Good ", "2026-12-10")
+        self.assertTrue(ok)
+        self.assertEqual(self.visits[0]["status"], "completed")
+        self.assertEqual(self.visits[0]["notes"], "Good")
+
+    # EP: missed needs a reason
+    def test_ep_missed_reason(self):
+        self.assertFalse(self.e.record_visit_outcome(self.visits, "V001", "missed", "  ", "2026-12-10")[0])
+        self.assertTrue(self.e.record_visit_outcome(self.visits, "V001", "missed", "Student ill", "2026-12-10")[0])
+
+    # EP: invalid outcome values and inputs
+    def test_ep_invalid(self):
+        self.assertFalse(self.e.record_visit_outcome(None, "V001", "completed")[0])
+        self.assertFalse(self.e.record_visit_outcome(self.visits, "V001", "done", "", "2026-12-10")[0])
+        self.assertFalse(self.e.record_visit_outcome(self.visits, "V001", None, "", "2026-12-10")[0])
+        self.assertFalse(self.e.record_visit_outcome(self.visits, "V999", "completed", "", "2026-12-10")[0])
+        self.assertFalse(self.e.record_visit_outcome(self.visits, "V001", "completed", 5, "2026-12-10")[0])
+        self.assertFalse(self.e.record_visit_outcome(self.visits, "V001", "completed", "", "bad")[0])
+
+    # BVA: current date one day before / on visit date
+    def test_bva_visit_date(self):
+        self.assertFalse(self.e.record_visit_outcome(self.visits, "V001", "completed", "", "2026-12-09")[0])
+        self.assertTrue(self.e.record_visit_outcome(self.visits, "V001", "completed", "", "2026-12-10")[0])
+
+    # BVA: notes length 500 (valid) / 501 (invalid)
+    def test_bva_notes_length(self):
+        self.assertFalse(self.e.record_visit_outcome(self.visits, "V001", "completed", "x" * 501, "2026-12-10")[0])
+        self.assertTrue(self.e.record_visit_outcome(self.visits, "V001", "completed", "x" * 500, "2026-12-10")[0])
+
+    # EP: a finished visit cannot be changed again
+    def test_ep_already_recorded(self):
+        self.e.record_visit_outcome(self.visits, "V001", "completed", "", "2026-12-10")
+        self.assertFalse(self.e.record_visit_outcome(self.visits, "V001", "missed", "late", "2026-12-10")[0])
+
+
 if __name__ == "__main__":
     unittest.main()

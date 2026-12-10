@@ -51,5 +51,28 @@ class TestScheduleVisitRandom(unittest.TestCase):
                 self.assertEqual(visits, [])
 
 
+class TestRecordOutcomeRandom(unittest.TestCase):
+    """VM02 record_visit_outcome - random-based testing."""
+
+    def test_random_outcome_properties(self):
+        rng = random.Random(SEED + 2)
+        e = PlacementMonitoringEngine()
+        for _ in range(RUNS):
+            visits = [{"visit_id": "V001", "visit_date": "2026-12-10", "status": "scheduled"}]
+            outcome = rng.choice(["completed", "missed", "MISSED", "done", None])
+            notes = rng.choice(["", "  ", "ill", "x" * 501, 5])
+            today = random_date(rng)
+            ok, _ = e.record_visit_outcome(visits, "V001", outcome, notes, today)
+            # Oracle: success only when the status really changed, the visit
+            # date has been reached, and missed visits carry a reason.
+            if ok:
+                self.assertIn(visits[0]["status"], ("completed", "missed"))
+                self.assertGreaterEqual(today, "2026-12-10")
+                if visits[0]["status"] == "missed":
+                    self.assertNotEqual(visits[0]["notes"], "")
+            else:
+                self.assertEqual(visits[0]["status"], "scheduled")
+
+
 if __name__ == "__main__":
     unittest.main()

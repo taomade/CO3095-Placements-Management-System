@@ -103,5 +103,42 @@ class TestScheduleVisitWhiteBox(unittest.TestCase):
         self.assertIn("Another visit", self.e.schedule_visit([visit()], APP, "2026-12-10", "midpoint", TODAY)[1])
 
 
+class TestRecordOutcomeWhiteBox(unittest.TestCase):
+    """VM02 record_visit_outcome - statement, branch and condition coverage."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+
+    # Statement + branch: every return statement is reached
+    def test_branch_all_returns(self):
+        e = self.e
+        self.assertIn("Invalid", e.record_visit_outcome("x", "V001", "completed")[1])
+        self.assertIn("Outcome", e.record_visit_outcome([visit()], "V001", "cancelled")[1])
+        self.assertIn("not found", e.record_visit_outcome([visit()], "V002", "completed")[1])
+        self.assertIn("Only scheduled", e.record_visit_outcome([visit(status="missed")], "V001", "completed")[1])
+        self.assertIn("valid", e.record_visit_outcome([visit(day="bad")], "V001", "completed", "", TODAY)[1])
+        self.assertIn("before", e.record_visit_outcome([visit()], "V001", "completed", "", TODAY)[1])
+        self.assertIn("text", e.record_visit_outcome([visit()], "V001", "completed", None, "2026-12-10")[1])
+        self.assertIn("500", e.record_visit_outcome([visit()], "V001", "completed", "y" * 501, "2026-12-10")[1])
+        self.assertIn("reason", e.record_visit_outcome([visit()], "V001", "missed", "", "2026-12-10")[1])
+        self.assertIn("marked", e.record_visit_outcome([visit()], "V001", "missed", "ill", "2026-12-10")[1])
+
+    # Condition coverage: outcome not str (T) / str but not allowed (F, T) / allowed (F, F)
+    def test_condition_outcome(self):
+        self.assertFalse(self.e.record_visit_outcome([visit()], "V001", 1, "", "2026-12-10")[0])
+        self.assertFalse(self.e.record_visit_outcome([visit()], "V001", "late", "", "2026-12-10")[0])
+        self.assertTrue(self.e.record_visit_outcome([visit()], "V001", "completed", "", "2026-12-10")[0])
+
+    # Condition coverage: (result == missed) AND (not cleaned)
+    def test_condition_missed_reason(self):
+        self.assertTrue(self.e.record_visit_outcome([visit()], "V001", "completed", "", "2026-12-10")[0])  # F, T
+        self.assertTrue(self.e.record_visit_outcome([visit()], "V001", "missed", "ok", "2026-12-10")[0])   # T, F
+        self.assertFalse(self.e.record_visit_outcome([visit()], "V001", "missed", "", "2026-12-10")[0])    # T, T
+
+    # Condition: stored visit date valid but current date invalid
+    def test_condition_current_date(self):
+        self.assertFalse(self.e.record_visit_outcome([visit()], "V001", "completed", "", "2026/12/10")[0])
+
+
 if __name__ == "__main__":
     unittest.main()
