@@ -1,0 +1,78 @@
+"""White-box symbolic execution and concolic tests for PlacementMonitoringEngine.
+
+Symbolic execution: inputs are treated as symbols (e.g. S = application
+status, T = visit type, D = days between today and the visit date). Each
+test case below solves one path condition (PC) from the symbolic tree of
+the function; the PC is written in the comment above the input.
+
+Concolic testing: a concrete run is executed, the PC it followed is
+recorded, the last branch is negated, and the solver picks new concrete
+inputs for the negated PC. Each 'concolic' test shows those iterations.
+"""
+
+import unittest
+from src.placement_monitoring import PlacementMonitoringEngine
+
+TODAY = "2026-12-01"
+
+
+def app(status="accepted", app_id="A001"):
+    return {"application_id": app_id, "student_id": "S001", "placement_id": "P001", "status": status}
+
+
+def visit(visit_id="V001", status="scheduled", day="2026-12-10", **extra):
+    record = {"visit_id": visit_id, "application_id": "A001", "student_id": "S001",
+              "visit_date": day, "visit_type": "initial", "status": status,
+              "reschedule_count": 0, "tutor_feedback": None, "employer_feedback": None}
+    record.update(extra)
+    return record
+
+
+class TestScheduleVisitSymbolic(unittest.TestCase):
+    """VM01 schedule_visit. Symbols: S status, I app_id, T type, D days ahead,
+    W weekday (0-6), K = existing active visits for the application."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+
+    def test_symbolic_paths(self):
+        e = self.e
+        # PC1: S != accepted                                   -> reject
+        self.assertFalse(e.schedule_visit([], app("submitted"), "2026-12-10", "initial", TODAY)[0])
+        # PC2: S = accepted AND I = ""                          -> reject
+        self.assertFalse(e.schedule_visit([], app(app_id=""), "2026-12-10", "initial", TODAY)[0])
+        # PC3: S = accepted AND I != "" AND T not in TYPES       -> reject
+        self.assertFalse(e.schedule_visit([], app(), "2026-12-10", "extra", TODAY)[0])
+        # PC4: ... AND T in TYPES AND D < 0                     -> reject
+        self.assertFalse(e.schedule_visit([], app(), "2026-11-30", "initial", TODAY)[0])
+        # PC5: ... AND D > 365                                  -> reject
+        self.assertFalse(e.schedule_visit([], app(), "2027-12-02", "initial", TODAY)[0])
+        # PC6: ... AND 0 <= D <= 365 AND W >= 5                 -> reject
+        self.assertFalse(e.schedule_visit([], app(), "2026-12-06", "initial", TODAY)[0])
+        # PC7: ... AND W < 5 AND K = {} AND T = initial         -> accept (V001)
+        self.assertEqual(e.schedule_visit([], app(), "2026-12-07", "initial", TODAY), (True, "Visit V001 scheduled."))
+        # PC8: ... AND T = midpoint AND no initial in K         -> reject
+        self.assertFalse(e.schedule_visit([], app(), "2026-12-07", "midpoint", TODAY)[0])
+        # PC9: ... AND initial in K AND initial.date >= date     -> reject
+        self.assertFalse(e.schedule_visit([visit(day="2026-12-08")], app(), "2026-12-07", "midpoint", TODAY)[0])
+        # PC10: ... AND initial in K AND initial.date < date     -> accept (V002)
+        self.assertEqual(e.schedule_visit([visit()], app(), "2026-12-14", "midpoint", TODAY), (True, "Visit V002 scheduled."))
+
+    def test_concolic_iterations(self):
+        e = self.e
+        # Run 1 (concrete): T=initial, D=9, W=3, K={}         PC: ... AND W<5 AND K={}  -> accept
+        self.assertTrue(e.schedule_visit([], app(), "2026-12-10", "initial", TODAY)[0])
+        # Negate 'no duplicate type in K'  -> K contains initial     -> reject
+        self.assertFalse(e.schedule_visit([visit(day="2026-12-09")], app(), "2026-12-10", "initial", TODAY)[0])
+        # Negate 'no same-day visit in K' -> K has a midpoint on the same day -> reject
+        same_day = [visit(visit_type="midpoint", day="2026-12-10")]
+        self.assertFalse(e.schedule_visit(same_day, app(), "2026-12-10", "initial", TODAY)[0])
+        # Negate 'W < 5'                  -> W = 5 (Saturday)          -> reject
+        self.assertFalse(e.schedule_visit([], app(), "2026-12-12", "initial", TODAY)[0])
+        # Negate 'D >= 0' at its boundary  -> D = 0 is still accepted, D = -1 rejected
+        self.assertTrue(e.schedule_visit([], app(), TODAY, "initial", TODAY)[0])
+        self.assertFalse(e.schedule_visit([], app(), "2026-11-30", "initial", TODAY)[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

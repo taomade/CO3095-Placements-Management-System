@@ -1,0 +1,27 @@
+# Category Partition Specification for VM01: schedule_visit
+
+ApplicationRecord:
+    InvalidType.            [error]
+    StatusNotAccepted.      [error]
+    MissingApplicationId.   [error]
+    Accepted.               [property ValidApp]
+
+VisitType:
+    Invalid.                [if ValidApp] [error]
+    Initial.                [if ValidApp] [property Initial]
+    MidpointOrFinal.        [if ValidApp] [property Later]
+
+VisitDate:
+    Malformed.              [if ValidApp] [error]
+    Past.                   [if ValidApp] [error]
+    MoreThan365DaysAhead.   [if ValidApp] [error]
+    Weekend.                [if ValidApp] [single]
+    WeekdayInRange.         [if ValidApp] [property GoodDate]
+
+ExistingVisits:
+    None.                   [if GoodDate]
+    SameTypeBooked.         [if GoodDate] [single]
+    SameDateBooked.         [if GoodDate] [single]
+    PreviousTypeMissing.    [if GoodDate and Later]
+    PreviousTypeAfterDate.  [if GoodDate and Later]
+    PreviousTypeBefore.     [if GoodDate and Later]

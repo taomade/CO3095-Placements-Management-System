@@ -1,0 +1,101 @@
+"""Black-box specification-based tests for PlacementMonitoringEngine.
+
+Techniques: equivalence partitioning (EP), boundary value analysis (BVA)
+and category partition (see schedule_visit.tsl).
+"""
+
+import unittest
+from src.placement_monitoring import PlacementMonitoringEngine
+
+ACCEPTED = {
+    "application_id": "A001",
+    "student_id": "S001",
+    "placement_id": "P001",
+    "status": "accepted",
+}
+TODAY = "2026-12-01"  # Tuesday
+
+
+def completed_visit(visit_id="V001", student_id="S001", day="2026-12-03"):
+    return {
+        "visit_id": visit_id, "application_id": "A001", "student_id": student_id,
+        "placement_id": "P001", "visit_date": day, "visit_type": "initial",
+        "status": "completed", "notes": "", "reschedule_count": 0,
+        "tutor_feedback": None, "employer_feedback": None, "at_risk": False,
+    }
+
+
+class TestScheduleVisitSpec(unittest.TestCase):
+    """VM01 schedule_visit - EP, BVA and category partition."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+        self.visits = []
+
+    # EP: valid class - accepted application, weekday, valid type
+    def test_ep_valid_initial_visit(self):
+        ok, msg = self.e.schedule_visit(self.visits, ACCEPTED, "2026-12-10", "initial", TODAY)
+        self.assertTrue(ok)
+        self.assertEqual(msg, "Visit V001 scheduled.")
+        self.assertEqual(self.visits[0]["status"], "scheduled")
+
+    # EP: invalid classes for application status
+    def test_ep_status_not_accepted(self):
+        for status in ("submitted", "offer_sent", "withdrawn", ""):
+            app = dict(ACCEPTED, status=status)
+            self.assertFalse(self.e.schedule_visit(self.visits, app, "2026-12-10", "initial", TODAY)[0])
+
+    # EP: invalid record types and missing application_id
+    def test_ep_invalid_inputs(self):
+        self.assertFalse(self.e.schedule_visit(None, ACCEPTED, "2026-12-10", "initial", TODAY)[0])
+        self.assertFalse(self.e.schedule_visit([], "A001", "2026-12-10", "initial", TODAY)[0])
+        no_id = dict(ACCEPTED, application_id="  ")
+        self.assertFalse(self.e.schedule_visit([], no_id, "2026-12-10", "initial", TODAY)[0])
+
+    # EP: visit type valid (any case) / invalid
+    def test_ep_visit_type(self):
+        self.assertTrue(self.e.schedule_visit(self.visits, ACCEPTED, "2026-12-10", " INITIAL ", TODAY)[0])
+        self.assertFalse(self.e.schedule_visit([], ACCEPTED, "2026-12-10", "random", TODAY)[0])
+        self.assertFalse(self.e.schedule_visit([], ACCEPTED, "2026-12-10", 3, TODAY)[0])
+
+    # EP: date format classes
+    def test_ep_date_format(self):
+        for bad in ("10-12-2026", "2026-13-01", "2026-02-30", "", None):
+            self.assertFalse(self.e.schedule_visit([], ACCEPTED, bad, "initial", TODAY)[0])
+
+    # BVA: days ahead = -1 / 0 / 365 / 366
+    def test_bva_days_ahead(self):
+        self.assertFalse(self.e.schedule_visit([], ACCEPTED, "2026-11-30", "initial", TODAY)[0])
+        self.assertTrue(self.e.schedule_visit([], ACCEPTED, "2026-12-01", "initial", TODAY)[0])
+        self.assertTrue(self.e.schedule_visit([], ACCEPTED, "2027-12-01", "initial", TODAY)[0])
+        self.assertFalse(self.e.schedule_visit([], ACCEPTED, "2027-12-02", "initial", TODAY)[0])
+
+    # BVA: Friday (valid) vs Saturday / Sunday (invalid)
+    def test_bva_weekend(self):
+        self.assertTrue(self.e.schedule_visit([], ACCEPTED, "2026-12-11", "initial", TODAY)[0])
+        self.assertFalse(self.e.schedule_visit([], ACCEPTED, "2026-12-12", "initial", TODAY)[0])
+        self.assertFalse(self.e.schedule_visit([], ACCEPTED, "2026-12-13", "initial", TODAY)[0])
+
+    # Category partition: visit ordering and duplicates
+    def test_cp_order_and_duplicates(self):
+        self.assertFalse(self.e.schedule_visit(self.visits, ACCEPTED, "2026-12-10", "midpoint", TODAY)[0])
+        self.assertTrue(self.e.schedule_visit(self.visits, ACCEPTED, "2026-12-10", "initial", TODAY)[0])
+        self.assertFalse(self.e.schedule_visit(self.visits, ACCEPTED, "2026-12-11", "initial", TODAY)[0])
+        self.assertFalse(self.e.schedule_visit(self.visits, ACCEPTED, "2026-12-10", "midpoint", TODAY)[0])
+        self.assertFalse(self.e.schedule_visit(self.visits, ACCEPTED, "2026-12-09", "midpoint", TODAY)[0])
+        ok, msg = self.e.schedule_visit(self.visits, ACCEPTED, "2027-01-14", "midpoint", TODAY)
+        self.assertTrue(ok)
+        self.assertEqual(msg, "Visit V002 scheduled.")
+        self.assertFalse(self.e.schedule_visit(self.visits, ACCEPTED, "2027-01-14", "final", TODAY)[0])
+        self.assertTrue(self.e.schedule_visit(self.visits, ACCEPTED, "2027-03-04", "final", TODAY)[0])
+
+    # EP: a cancelled visit does not block rebooking the same type
+    def test_ep_cancelled_visit_ignored(self):
+        self.visits.append(dict(completed_visit(), status="cancelled", visit_date="2026-12-10"))
+        ok, msg = self.e.schedule_visit(self.visits, ACCEPTED, "2026-12-10", "initial", TODAY)
+        self.assertTrue(ok)
+        self.assertEqual(msg, "Visit V002 scheduled.")
+
+
+if __name__ == "__main__":
+    unittest.main()
