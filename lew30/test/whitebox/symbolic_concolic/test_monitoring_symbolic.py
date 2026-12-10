@@ -151,5 +151,48 @@ class TestVisitHistorySymbolic(unittest.TestCase):
         self.assertEqual(e.get_visit_history(self.visits, date_from="2026-12-05", date_to="2026-12-04"), [])
 
 
+class TestRecordFeedbackSymbolic(unittest.TestCase):
+    """VM04 record_feedback. Symbols: R role, X rating, C = len(comment),
+    S visit status, P = existing feedback for R."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+
+    def test_symbolic_paths(self):
+        e = self.e
+        done = lambda **kw: [visit(status="completed", **kw)]
+        # PC1: R not in {tutor, employer}                        -> reject
+        self.assertFalse(e.record_feedback(done(), "V001", "admin", 4)[0])
+        # PC2: R valid AND X not int                             -> reject
+        self.assertFalse(e.record_feedback(done(), "V001", "tutor", 4.0)[0])
+        # PC3: X int AND (X < 1 OR X > 5)                        -> reject
+        self.assertFalse(e.record_feedback(done(), "V001", "tutor", 0)[0])
+        # PC4: 1 <= X <= 2 AND C = 0                             -> reject
+        self.assertFalse(e.record_feedback(done(), "V001", "tutor", 2)[0])
+        # PC5: X valid AND S != completed                        -> reject
+        self.assertFalse(e.record_feedback([visit()], "V001", "tutor", 4)[0])
+        # PC6: S = completed AND P exists                        -> reject
+        self.assertFalse(e.record_feedback(done(tutor_feedback={"rating": 3}), "V001", "tutor", 4)[0])
+        # PC7: S = completed AND NOT P AND other role missing    -> accept, no average
+        v = done()
+        self.assertEqual(e.record_feedback(v, "V001", "tutor", 4), (True, "Tutor feedback saved."))
+        self.assertNotIn("average_rating", v[0])
+        # PC8: S = completed AND NOT P AND other role present    -> accept, average = (4 + 1) / 2
+        v = done(tutor_feedback={"rating": 4, "comment": ""})
+        self.assertTrue(e.record_feedback(v, "V001", "employer", 1, "Late")[0])
+        self.assertEqual(v[0]["average_rating"], 2.5)
+
+    def test_concolic_iterations(self):
+        e = self.e
+        # Run 1: X = 3, C = 0 -> accept
+        self.assertTrue(e.record_feedback([visit(status="completed")], "V001", "tutor", 3)[0])
+        # Negate 'X > 2' -> X = 2 with C = 0 -> reject
+        self.assertFalse(e.record_feedback([visit(status="completed")], "V001", "tutor", 2)[0])
+        # Negate 'C = 0' -> C = 4 -> accept
+        self.assertTrue(e.record_feedback([visit(status="completed")], "V001", "tutor", 2, "Late")[0])
+        # Negate 'X <= 5' -> X = 6 -> reject
+        self.assertFalse(e.record_feedback([visit(status="completed")], "V001", "tutor", 6)[0])
+
+
 if __name__ == "__main__":
     unittest.main()

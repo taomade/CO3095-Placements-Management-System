@@ -104,5 +104,31 @@ class TestVisitHistoryRandom(unittest.TestCase):
             self.assertEqual(keys, sorted(keys))
 
 
+class TestRecordFeedbackRandom(unittest.TestCase):
+    """VM04 record_feedback - random-based testing."""
+
+    def test_random_feedback_properties(self):
+        rng = random.Random(SEED + 4)
+        e = PlacementMonitoringEngine()
+        for _ in range(RUNS):
+            visits = [{"visit_id": "V001", "status": rng.choice(["completed", "scheduled"]),
+                       "tutor_feedback": None, "employer_feedback": None}]
+            role = rng.choice(["tutor", "employer", "student", None])
+            rating = rng.choice([-1, 0, 1, 2, 3, 4, 5, 6, 2.5, True, "4"])
+            comment = rng.choice(["", "ok", "x" * 501])
+            ok, _ = e.record_feedback(visits, "V001", role, rating, comment)
+            # Oracle: stored rating is a whole number from 1 to 5 on a
+            # completed visit, with a comment when the rating is low.
+            if ok:
+                saved = visits[0][role + "_feedback"]
+                self.assertEqual(visits[0]["status"], "completed")
+                self.assertIn(saved["rating"], (1, 2, 3, 4, 5))
+                if saved["rating"] <= 2:
+                    self.assertNotEqual(saved["comment"], "")
+            else:
+                self.assertIsNone(visits[0]["tutor_feedback"])
+                self.assertIsNone(visits[0]["employer_feedback"])
+
+
 if __name__ == "__main__":
     unittest.main()
