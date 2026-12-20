@@ -320,5 +320,45 @@ class TestRecordAssessmentSymbolic(unittest.TestCase):
         self.assertFalse(self.run_with([], self.done, app(), "report", 100.5, 10))
 
 
+class TestFinalMarkSymbolic(unittest.TestCase):
+    """VM08 calculate_final_mark. Symbols: T total weight, M = weighted mark,
+    P = 5 * missed visits (max 15), Z = some component below 30, R = at_risk.
+    Computed mark = Z ? min(M - P, 39) : (M - P), clamped to 0..100."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+
+    def final(self, comps, visits=()):
+        data = [{"application_id": "A001", "components": comps, "final_mark": None}]
+        ok, msg = self.e.calculate_final_mark(data, list(visits), "A001")
+        return ok, data[0]["final_mark"], data[0].get("grade"), msg
+
+    def test_symbolic_paths(self):
+        # PC1: T != 100                                         -> reject
+        self.assertFalse(self.final({"report": {"score": 70, "weight": 99}})[0])
+        # PC2: T = 100 AND NOT Z AND P = 0 AND M >= 70           -> First, M = 0.6*80 + 0.4*70 = 76
+        self.assertEqual(self.final({"report": {"score": 80, "weight": 60}, "logbook": {"score": 70, "weight": 40}})[1:3], (76.0, "First"))
+        # PC3: T = 100 AND NOT Z AND P = 10                      -> 76 - 10 = 66, 2:1
+        missed = [visit("V1", "missed"), visit("V2", "missed")]
+        self.assertEqual(self.final({"report": {"score": 76, "weight": 100}}, missed)[1:3], (66.0, "2:1"))
+        # PC4: T = 100 AND Z AND M - P > 39                       -> capped at 39, Fail
+        self.assertEqual(self.final({"report": {"score": 25, "weight": 10}, "logbook": {"score": 95, "weight": 90}})[1:3], (39.0, "Fail"))
+        # PC5: T = 100 AND M - P < 0                              -> clamped to 0
+        many = [visit("V%d" % i, "missed") for i in range(3)]
+        self.assertEqual(self.final({"report": {"score": 5, "weight": 100}}, many)[1], 0.0)
+        # PC6: T = 100 AND R                                       -> moderation note
+        self.assertIn("Moderation", self.final({"report": {"score": 60, "weight": 100}}, [visit(at_risk=True)])[3])
+
+    def test_concolic_iterations(self):
+        # Run 1: M = 50, P = 0 -> 50.0 (2:2)
+        self.assertEqual(self.final({"report": {"score": 50, "weight": 100}})[2], "2:2")
+        # Negate 'M >= 50' -> M = 49.99 -> Third
+        self.assertEqual(self.final({"report": {"score": 49.99, "weight": 100}})[2], "Third")
+        # Negate 'NOT Z' -> one component at 29 with M > 39 -> 39.0
+        self.assertEqual(self.final({"report": {"score": 29, "weight": 1}, "logbook": {"score": 60, "weight": 99}})[1], 39.0)
+        # Negate 'P = 0' -> one missed visit -> 50 - 5 = 45 (Third)
+        self.assertEqual(self.final({"report": {"score": 50, "weight": 100}}, [visit(status="missed")])[1:3], (45.0, "Third"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -547,3 +547,74 @@ class PlacementMonitoringEngine:
         components[name] = {"score": round(float(score), 2), "weight": weight}
         verb = "updated" if updated else "recorded"
         return True, "Component {} {}; total weight {}.".format(name, verb, other_weight + weight)
+
+    # VM08: Calculate the final weighted mark and grade
+    def calculate_final_mark(
+        self,
+        assessments: List[Dict[str, Any]],
+        visits: List[Dict[str, Any]],
+        application_id: str,
+    ) -> Tuple[bool, str]:
+        """Combine components, apply penalties and caps, and award a grade."""
+        if not isinstance(assessments, list) or not isinstance(visits, list):
+            return False, "Invalid assessments or visits list."
+        if not isinstance(application_id, str) or not application_id.strip():
+            return False, "Invalid application_id."
+
+        record = None
+        for item in assessments:
+            if isinstance(item, dict) and item.get("application_id") == application_id:
+                record = item
+                break
+        if record is None:
+            return False, "No assessment found for this application."
+        if record.get("final_mark") is not None:
+            return False, "Final mark has already been calculated."
+
+        components = record.get("components")
+        if not isinstance(components, dict) or not components:
+            return False, "No assessment components recorded."
+
+        total_weight = 0
+        weighted = 0.0
+        failed_component = False
+        for part in components.values():
+            if not isinstance(part, dict):
+                return False, "Corrupt assessment component."
+            total_weight += int(part.get("weight", 0))
+            weighted += float(part.get("score", 0)) * int(part.get("weight", 0))
+            if float(part.get("score", 0)) < self.COMPONENT_FAIL_MARK:
+                failed_component = True
+        if total_weight != 100:
+            return False, "Component weights must total 100 (currently {}).".format(total_weight)
+
+        mark = weighted / 100.0
+
+        missed = 0
+        moderation = False
+        for visit in visits:
+            if not isinstance(visit, dict) or visit.get("application_id") != application_id:
+                continue
+            if visit.get("status") == "missed":
+                missed += 1
+            if visit.get("at_risk") is True:
+                moderation = True
+        penalty = min(missed * self.MISSED_VISIT_PENALTY, self.MAX_PENALTY)
+        mark -= penalty
+
+        if failed_component and mark > 39:
+            mark = 39.0
+        mark = round(max(0.0, min(mark, 100.0)), 2)
+
+        grade = "Fail"
+        for boundary, label in self.GRADE_BOUNDARIES:
+            if mark >= boundary:
+                grade = label
+                break
+
+        record["final_mark"] = mark
+        record["grade"] = grade
+        record["penalty"] = penalty
+        record["moderation_required"] = moderation
+        note = " Moderation required." if moderation else ""
+        return True, "Final mark {} ({}).{}".format(mark, grade, note)
