@@ -476,5 +476,55 @@ class TestFinalMarkSpec(unittest.TestCase):
         self.assertIn("Moderation", msg)
 
 
+class TestMonitoringReportSpec(unittest.TestCase):
+    """VM09 generate_monitoring_report - EP and BVA."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+        self.visits = [
+            completed_visit("V001", "S001", "2026-11-20"),
+            dict(completed_visit("V002", "S001", "2026-12-15"), status="scheduled"),
+            dict(completed_visit("V003", "S002", "2026-11-25"), status="missed", at_risk=True),
+            dict(completed_visit("V004", "S002", "2026-12-16"), status="scheduled", at_risk=True),
+        ]
+        self.assessments = [{"application_id": "A001", "student_id": "S001", "final_mark": 72.0, "grade": "First"}]
+
+    # EP: full cohort report
+    def test_ep_cohort(self):
+        r = self.e.generate_monitoring_report(self.visits, self.assessments, TODAY)
+        self.assertEqual(r["total_visits"], 4)
+        self.assertEqual(r["status_counts"]["scheduled"], 2)
+        self.assertEqual(r["completion_rate"], 50.0)
+        self.assertEqual([s["student_id"] for s in r["students"]], ["S001", "S002"])
+        self.assertEqual(r["grade_distribution"], {"First": 1})
+        self.assertEqual(r["average_final_mark"], 72.0)
+        self.assertIsNone(r["students"][1]["final_mark"])
+
+    # EP: student filter and at-risk-only filter
+    def test_ep_filters(self):
+        r = self.e.generate_monitoring_report(self.visits, self.assessments, TODAY, student_id="S002")
+        self.assertEqual(r["total_visits"], 2)
+        r = self.e.generate_monitoring_report(self.visits, self.assessments, TODAY, at_risk_only=True)
+        self.assertEqual([s["student_id"] for s in r["students"]], ["S002"])
+        self.assertIsNone(r["average_final_mark"])
+
+    # BVA: upcoming window 14 days (included) / 15 days (excluded)
+    def test_bva_upcoming(self):
+        self.assertEqual(self.e.generate_monitoring_report(self.visits, [], TODAY)["upcoming_visits"], ["V002"])
+        self.assertEqual(self.e.generate_monitoring_report(self.visits, [], "2026-12-02")["upcoming_visits"], ["V002", "V004"])
+
+    # EP: invalid inputs give an empty report
+    def test_ep_invalid(self):
+        for args in ((None, []), ([], None)):
+            self.assertEqual(self.e.generate_monitoring_report(*args)["total_visits"], 0)
+        self.assertEqual(self.e.generate_monitoring_report(self.visits, [], "bad")["total_visits"], 0)
+        self.assertEqual(self.e.generate_monitoring_report(self.visits, [], TODAY, student_id=" ")["total_visits"], 0)
+
+    # BVA: no completed or missed visits -> completion rate 0
+    def test_bva_no_attempts(self):
+        r = self.e.generate_monitoring_report([self.visits[1]], [], TODAY)
+        self.assertEqual(r["completion_rate"], 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()

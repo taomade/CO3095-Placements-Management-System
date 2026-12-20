@@ -438,5 +438,51 @@ class TestFinalMarkWhiteBox(unittest.TestCase):
             self.assertEqual(d[0]["grade"], grade)
 
 
+class TestMonitoringReportWhiteBox(unittest.TestCase):
+    """VM09 generate_monitoring_report - statement, branch, condition and loop coverage."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+
+    # Branch: every guard returns the empty report
+    def test_branch_guards(self):
+        e = self.e
+        self.assertEqual(e.generate_monitoring_report("x", [])["students"], [])
+        self.assertEqual(e.generate_monitoring_report([], {})["students"], [])
+        self.assertEqual(e.generate_monitoring_report([visit()], [], None)["total_visits"], 0)
+        self.assertEqual(e.generate_monitoring_report([visit()], [], TODAY, student_id=5)["total_visits"], 0)
+
+    # Loop coverage: 0 visits, 1 visit, many visits with skipped items
+    def test_loop_visits(self):
+        self.assertEqual(self.e.generate_monitoring_report([], [], TODAY)["total_visits"], 0)
+        self.assertEqual(self.e.generate_monitoring_report([visit()], [], TODAY)["total_visits"], 1)
+        many = ["x", {"status": "completed"}, visit("V1"), visit("V2", student_id="S002"), visit("V3", "unknown")]
+        r = self.e.generate_monitoring_report(many, [], TODAY, student_id="S001")
+        self.assertEqual(r["total_visits"], 2)
+        self.assertEqual(sum(r["status_counts"].values()), 1)
+
+    # Branch: status branches and the upcoming window (past / in window / beyond / bad date)
+    def test_branch_status_and_window(self):
+        visits = [visit("V1", "completed"), visit("V2", "missed"), visit("V3", "cancelled"),
+                  visit("V4", "scheduled", "2026-11-30"), visit("V5", "scheduled", "2026-12-10"),
+                  visit("V6", "scheduled", "2027-01-30"), visit("V7", "scheduled", "nope")]
+        r = self.e.generate_monitoring_report(visits, [], TODAY)
+        self.assertEqual(r["upcoming_visits"], ["V5"])
+        row = r["students"][0]
+        self.assertEqual((row["visits"], row["completed"], row["missed"]), (7, 1, 1))
+
+    # Branch/condition: marks skipped for bad records; non-numeric mark not averaged
+    def test_branch_marks(self):
+        assessments = ["x", {"student_id": None},
+                       {"student_id": "S001", "final_mark": None, "grade": None},
+                       {"student_id": "S002", "final_mark": 55, "grade": "2:2"}]
+        visits = [visit("V1"), visit("V2", student_id="S002", at_risk=True)]
+        r = self.e.generate_monitoring_report(visits, assessments, TODAY)
+        self.assertEqual(r["grade_distribution"], {"2:2": 1})
+        self.assertEqual(r["average_final_mark"], 55.0)
+        r = self.e.generate_monitoring_report(visits, assessments, TODAY, at_risk_only=True)
+        self.assertEqual([s["student_id"] for s in r["students"]], ["S002"])
+
+
 if __name__ == "__main__":
     unittest.main()
