@@ -360,5 +360,38 @@ class TestFinalMarkSymbolic(unittest.TestCase):
         self.assertEqual(self.final({"report": {"score": 50, "weight": 100}}, [visit(status="missed")])[1:3], (45.0, "Third"))
 
 
+class TestMonitoringReportSymbolic(unittest.TestCase):
+    """VM09 generate_monitoring_report. Symbols: s student filter, r at_risk_only,
+    per visit vs (status), g (days to visit), k (at_risk); c completed, m missed."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+
+    def test_symbolic_paths(self):
+        e = self.e
+        # PC1: s given AND s is blank                                -> empty report
+        self.assertEqual(e.generate_monitoring_report([visit()], [], TODAY, student_id="")["total_visits"], 0)
+        # PC2: vs = scheduled AND 0 <= g <= 14                       -> upcoming
+        self.assertEqual(e.generate_monitoring_report([visit(day="2026-12-15")], [], TODAY)["upcoming_visits"], ["V001"])
+        # PC3: vs = scheduled AND g > 14                             -> not upcoming
+        self.assertEqual(e.generate_monitoring_report([visit(day="2026-12-16")], [], TODAY)["upcoming_visits"], [])
+        # PC4: c + m > 0                                              -> rate = 100 * c / (c + m)
+        visits = [visit("V1", "completed"), visit("V2", "completed"), visit("V3", "missed")]
+        self.assertEqual(e.generate_monitoring_report(visits, [], TODAY)["completion_rate"], 66.67)
+        # PC5: r AND NOT k                                           -> student excluded
+        self.assertEqual(e.generate_monitoring_report([visit()], [], TODAY, at_risk_only=True)["students"], [])
+        # PC6: r AND k                                               -> student included
+        self.assertEqual(len(e.generate_monitoring_report([visit(at_risk=True)], [], TODAY, at_risk_only=True)["students"]), 1)
+
+    def test_concolic_iterations(self):
+        e = self.e
+        # Run 1: g = 14 -> upcoming
+        self.assertEqual(len(e.generate_monitoring_report([visit(day="2026-12-15")], [], TODAY)["upcoming_visits"]), 1)
+        # Negate 'g >= 0' -> g = -1 -> not upcoming
+        self.assertEqual(e.generate_monitoring_report([visit(day="2026-11-30")], [], TODAY)["upcoming_visits"], [])
+        # Negate 'c + m > 0' -> only scheduled visits -> rate stays 0.0
+        self.assertEqual(e.generate_monitoring_report([visit()], [], TODAY)["completion_rate"], 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -241,5 +241,26 @@ class TestFinalMarkRandom(unittest.TestCase):
                 self.assertLessEqual(mark, 39)
 
 
+class TestMonitoringReportRandom(unittest.TestCase):
+    """VM09 generate_monitoring_report - random-based testing."""
+
+    def test_random_report_properties(self):
+        rng = random.Random(SEED + 9)
+        e = PlacementMonitoringEngine()
+        statuses = list(PlacementMonitoringEngine.VISIT_STATUSES)
+        for _ in range(RUNS // 3):
+            visits = [{"visit_id": "V{:03d}".format(n), "student_id": rng.choice(["S001", "S002", "S003"]),
+                       "status": rng.choice(statuses), "visit_date": random_date(rng),
+                       "at_risk": rng.random() < 0.3} for n in range(rng.randint(0, 10))]
+            r = e.generate_monitoring_report(visits, [], TODAY)
+            # Oracle: counts add up, the rate is a percentage and per-student
+            # visit totals match the overall total.
+            self.assertEqual(r["total_visits"], len(visits))
+            self.assertEqual(sum(r["status_counts"].values()), len(visits))
+            self.assertTrue(0 <= r["completion_rate"] <= 100)
+            self.assertEqual(sum(s["visits"] for s in r["students"]), len(visits))
+            self.assertEqual(r["upcoming_visits"], sorted(r["upcoming_visits"]))
+
+
 if __name__ == "__main__":
     unittest.main()

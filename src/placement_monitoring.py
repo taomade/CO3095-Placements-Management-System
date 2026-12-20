@@ -618,3 +618,82 @@ class PlacementMonitoringEngine:
         record["moderation_required"] = moderation
         note = " Moderation required." if moderation else ""
         return True, "Final mark {} ({}).{}".format(mark, grade, note)
+
+    # VM09: Generate a monitoring report for coordinators
+    def generate_monitoring_report(
+        self,
+        visits: List[Dict[str, Any]],
+        assessments: List[Dict[str, Any]],
+        current_date: str = "2026-12-01",
+        student_id: Optional[str] = None,
+        at_risk_only: bool = False,
+    ) -> Dict[str, Any]:
+        """Summarise visits, risk and marks across the cohort or one student."""
+        report: Dict[str, Any] = {
+            "total_visits": 0,
+            "status_counts": {s: 0 for s in self.VISIT_STATUSES},
+            "completion_rate": 0.0,
+            "upcoming_visits": [],
+            "students": [],
+            "grade_distribution": {},
+            "average_final_mark": None,
+        }
+        if not isinstance(visits, list) or not isinstance(assessments, list):
+            return report
+        if not self._valid_date(current_date):
+            return report
+        if student_id is not None and (not isinstance(student_id, str) or not student_id.strip()):
+            return report
+
+        marks: Dict[str, Dict[str, Any]] = {}
+        for item in assessments:
+            if isinstance(item, dict) and item.get("student_id"):
+                marks[str(item["student_id"])] = item
+
+        rows: Dict[str, Dict[str, Any]] = {}
+        for visit in visits:
+            if not isinstance(visit, dict) or not visit.get("student_id"):
+                continue
+            s_id = str(visit["student_id"])
+            if student_id is not None and s_id != student_id:
+                continue
+            status = visit.get("status")
+            report["total_visits"] += 1
+            if status in report["status_counts"]:
+                report["status_counts"][status] += 1
+            row = rows.setdefault(s_id, {"student_id": s_id, "visits": 0, "completed": 0,
+                                         "missed": 0, "at_risk": False})
+            row["visits"] += 1
+            if status == "completed":
+                row["completed"] += 1
+            elif status == "missed":
+                row["missed"] += 1
+            elif status == "scheduled" and self._valid_date(visit.get("visit_date")):
+                gap = self._days_between(current_date, visit["visit_date"])
+                if 0 <= gap <= self.UPCOMING_WINDOW_DAYS:
+                    report["upcoming_visits"].append(visit.get("visit_id"))
+            if visit.get("at_risk") is True:
+                row["at_risk"] = True
+
+        finals: List[float] = []
+        for s_id in sorted(rows):
+            row = rows[s_id]
+            if at_risk_only and not row["at_risk"]:
+                continue
+            record = marks.get(s_id)
+            row["final_mark"] = record.get("final_mark") if record else None
+            row["grade"] = record.get("grade") if record else None
+            if isinstance(row["final_mark"], (int, float)):
+                finals.append(float(row["final_mark"]))
+                grade = str(row["grade"])
+                report["grade_distribution"][grade] = report["grade_distribution"].get(grade, 0) + 1
+            report["students"].append(row)
+
+        done = report["status_counts"]["completed"]
+        attempted = done + report["status_counts"]["missed"]
+        if attempted > 0:
+            report["completion_rate"] = round(done / attempted * 100.0, 2)
+        if finals:
+            report["average_final_mark"] = round(sum(finals) / len(finals), 2)
+        report["upcoming_visits"].sort()
+        return report
