@@ -355,5 +355,60 @@ class TestFlagAtRiskSpec(unittest.TestCase):
         self.assertEqual(self.e.flag_at_risk_students(["x", {"status": "missed"}], TODAY), [])
 
 
+class TestRecordAssessmentSpec(unittest.TestCase):
+    """VM07 record_assessment_component - EP and BVA."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+        self.assessments = []
+        self.visits = [completed_visit()]
+
+    def add(self, component="report", score=60, weight=40, app=ACCEPTED):
+        return self.e.record_assessment_component(self.assessments, self.visits, app, component, score, weight)
+
+    # EP: valid new component, then valid update of the same component
+    def test_ep_record_and_update(self):
+        self.assertEqual(self.add(), (True, "Component report recorded; total weight 40."))
+        self.assertEqual(self.add(score=70, weight=50), (True, "Component report updated; total weight 50."))
+        self.assertEqual(self.assessments[0]["components"]["report"], {"score": 70.0, "weight": 50})
+
+    # EP: invalid application, component and input types
+    def test_ep_invalid(self):
+        self.assertFalse(self.e.record_assessment_component(None, [], ACCEPTED, "report", 60, 40)[0])
+        self.assertFalse(self.add(app="A001")[0])
+        self.assertFalse(self.add(app=dict(ACCEPTED, status="offer_sent"))[0])
+        self.assertFalse(self.add(app=dict(ACCEPTED, application_id=""))[0])
+        self.assertFalse(self.add(component="essay")[0])
+        self.assertFalse(self.add(score="60")[0])
+        self.assertFalse(self.add(score=True)[0])
+        self.assertFalse(self.add(weight=40.0)[0])
+
+    # BVA: score -0.01 / 0 / 100 / 100.01
+    def test_bva_score(self):
+        self.assertFalse(self.add(score=-0.01)[0])
+        self.assertTrue(self.add(component="report", score=0, weight=10)[0])
+        self.assertTrue(self.add(component="logbook", score=100, weight=10)[0])
+        self.assertFalse(self.add(component="presentation", score=100.01, weight=10)[0])
+
+    # BVA: weight 0 / 1 / 100 / 101 and total weight 100 / 101
+    def test_bva_weight(self):
+        self.assertFalse(self.add(weight=0)[0])
+        self.assertFalse(self.add(weight=101)[0])
+        self.assertTrue(self.add(component="report", weight=1)[0])
+        self.assertTrue(self.add(component="report", weight=100)[0])
+        self.assertTrue(self.add(component="report", weight=60)[0])
+        self.assertTrue(self.add(component="logbook", weight=40)[0])
+        self.assertFalse(self.add(component="presentation", weight=1)[0])
+
+    # EP: no completed visit yet; finalised assessment is locked
+    def test_ep_visit_and_lock(self):
+        self.visits[0]["status"] = "scheduled"
+        self.assertFalse(self.add()[0])
+        self.visits[0]["status"] = "completed"
+        self.add()
+        self.assessments[0]["final_mark"] = 65.0
+        self.assertFalse(self.add(component="logbook")[0])
+
+
 if __name__ == "__main__":
     unittest.main()

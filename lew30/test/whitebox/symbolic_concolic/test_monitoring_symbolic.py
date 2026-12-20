@@ -278,5 +278,47 @@ class TestFlagAtRiskSymbolic(unittest.TestCase):
         self.assertEqual(len(e.flag_at_risk_students(two, TODAY)), 1)
 
 
+class TestRecordAssessmentSymbolic(unittest.TestCase):
+    """VM07 record_assessment_component. Symbols: S status, C component,
+    X score, W weight, V = completed visits, F = finalised, O = other weights."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+        self.done = [visit(status="completed")]
+
+    def run_with(self, assessments, visits, application, component, score, weight):
+        return self.e.record_assessment_component(assessments, visits, application, component, score, weight)[0]
+
+    def test_symbolic_paths(self):
+        # PC1: S != accepted                                      -> reject
+        self.assertFalse(self.run_with([], self.done, app("rejected"), "report", 60, 40))
+        # PC2: S = accepted AND C not in COMPONENTS              -> reject
+        self.assertFalse(self.run_with([], self.done, app(), "quiz", 60, 40))
+        # PC3: ... AND (X < 0 OR X > 100)                        -> reject
+        self.assertFalse(self.run_with([], self.done, app(), "report", 120, 40))
+        # PC4: ... AND 0 <= X <= 100 AND (W < 1 OR W > 100)      -> reject
+        self.assertFalse(self.run_with([], self.done, app(), "report", 60, 0))
+        # PC5: ... AND 1 <= W <= 100 AND V = 0                   -> reject
+        self.assertFalse(self.run_with([], [visit()], app(), "report", 60, 40))
+        # PC6: ... AND V > 0 AND record exists AND F             -> reject
+        self.assertFalse(self.run_with([{"application_id": "A001", "final_mark": 40}], self.done, app(), "report", 60, 40))
+        # PC7: ... AND NOT F AND O + W > 100                     -> reject
+        rec = [{"application_id": "A001", "final_mark": None, "components": {"logbook": {"score": 1, "weight": 61}}}]
+        self.assertFalse(self.run_with(rec, self.done, app(), "report", 60, 40))
+        # PC8: ... AND O + W <= 100                              -> accept (new record created)
+        data = []
+        self.assertTrue(self.run_with(data, self.done, app(), "report", 60, 40))
+        self.assertEqual(data[0]["components"]["report"]["weight"], 40)
+
+    def test_concolic_iterations(self):
+        rec = [{"application_id": "A001", "final_mark": None, "components": {"logbook": {"score": 1, "weight": 60}}}]
+        # Run 1: O = 60, W = 40 -> O + W = 100 -> accept
+        self.assertTrue(self.run_with(rec, self.done, app(), "report", 60, 40))
+        # Negate 'O + W <= 100' -> W = 41 on a different component -> reject
+        self.assertFalse(self.run_with(rec, self.done, app(), "presentation", 60, 1))
+        # Negate 'X <= 100' -> X = 100.5 -> reject
+        self.assertFalse(self.run_with([], self.done, app(), "report", 100.5, 10))
+
+
 if __name__ == "__main__":
     unittest.main()

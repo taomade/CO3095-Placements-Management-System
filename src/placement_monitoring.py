@@ -10,6 +10,7 @@ DATA_PATH = os.path.join(
     "data",
     "visits.json",
 )
+ASSESSMENT_PATH = os.path.join(os.path.dirname(DATA_PATH), "assessments.json")
 
 
 class PlacementMonitoringEngine:
@@ -22,6 +23,12 @@ class PlacementMonitoringEngine:
     MAX_NOTES_LENGTH = 500
     MIN_NOTICE_DAYS = 2
     MAX_RESCHEDULES = 2
+    COMPONENTS = ("report", "presentation", "logbook", "employer_review")
+    COMPONENT_FAIL_MARK = 30
+    MISSED_VISIT_PENALTY = 5
+    MAX_PENALTY = 15
+    GRADE_BOUNDARIES = ((70, "First"), (60, "2:1"), (50, "2:2"), (40, "Third"))
+    UPCOMING_WINDOW_DAYS = 14
 
     # ------------------------------------------------------------------
     # Persistence helpers (serialised text file storage)
@@ -50,6 +57,14 @@ class PlacementMonitoringEngine:
             return True
         except OSError:
             return False
+
+    def load_assessments(self, path: str = ASSESSMENT_PATH) -> List[Dict[str, Any]]:
+        """Load assessment records from the JSON file, or [] if unavailable."""
+        return self.load_visits(path)
+
+    def save_assessments(self, assessments: List[Dict[str, Any]], path: str = ASSESSMENT_PATH) -> bool:
+        """Write assessment records to the JSON file. Returns True on success."""
+        return self.save_visits(assessments, path)
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -457,3 +472,78 @@ class PlacementMonitoringEngine:
         rank = {"high": 0, "medium": 1, "low": 2}
         flagged.sort(key=lambda item: (rank[item["risk_level"]], item["student_id"]))
         return flagged
+
+    # VM07: Record a weighted assessment component for a placement
+    def record_assessment_component(
+        self,
+        assessments: List[Dict[str, Any]],
+        visits: List[Dict[str, Any]],
+        application: Dict[str, Any],
+        component: str,
+        score: float,
+        weight: int,
+    ) -> Tuple[bool, str]:
+        """Add or update one assessment component, keeping weights <= 100."""
+        if not isinstance(assessments, list) or not isinstance(visits, list):
+            return False, "Invalid assessments or visits list."
+        if not isinstance(application, dict):
+            return False, "Invalid application record."
+        if str(application.get("status", "")).strip().lower() != "accepted":
+            return False, "Only accepted placements can be assessed."
+        raw_id = application.get("application_id")
+        app_id = raw_id.strip() if isinstance(raw_id, str) else ""
+        if not app_id:
+            return False, "Application has no application_id."
+
+        if not isinstance(component, str) or component.strip().lower() not in self.COMPONENTS:
+            return False, "Component must be report, presentation, logbook or employer_review."
+        name = component.strip().lower()
+
+        if isinstance(score, bool) or not isinstance(score, (int, float)):
+            return False, "Score must be a number."
+        if score < 0 or score > 100:
+            return False, "Score must be between 0 and 100."
+        if isinstance(weight, bool) or not isinstance(weight, int):
+            return False, "Weight must be a whole number."
+        if weight < 1 or weight > 100:
+            return False, "Weight must be between 1 and 100."
+
+        completed = [
+            v for v in visits
+            if isinstance(v, dict)
+            and v.get("application_id") == app_id
+            and v.get("status") == "completed"
+        ]
+        if not completed:
+            return False, "At least one completed visit is needed before assessment."
+
+        record = None
+        for item in assessments:
+            if isinstance(item, dict) and item.get("application_id") == app_id:
+                record = item
+                break
+        if record is None:
+            record = {
+                "application_id": app_id,
+                "student_id": application.get("student_id"),
+                "components": {},
+                "final_mark": None,
+                "grade": None,
+            }
+            assessments.append(record)
+        elif record.get("final_mark") is not None:
+            return False, "Assessment is finalised and cannot be changed."
+
+        components = record.setdefault("components", {})
+        other_weight = sum(
+            int(part.get("weight", 0))
+            for key, part in components.items()
+            if key != name and isinstance(part, dict)
+        )
+        if other_weight + weight > 100:
+            return False, "Total weight would exceed 100 (currently {}).".format(other_weight)
+
+        updated = name in components
+        components[name] = {"score": round(float(score), 2), "weight": weight}
+        verb = "updated" if updated else "recorded"
+        return True, "Component {} {}; total weight {}.".format(name, verb, other_weight + weight)
