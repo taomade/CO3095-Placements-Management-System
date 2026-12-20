@@ -329,5 +329,63 @@ class TestFlagAtRiskWhiteBox(unittest.TestCase):
         self.assertEqual(len(result[0]["reasons"]), 5)
 
 
+class TestRecordAssessmentWhiteBox(unittest.TestCase):
+    """VM07 record_assessment_component - statement, branch, condition and loop coverage."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+        self.done = [visit(status="completed")]
+
+    def call(self, assessments=None, visits=None, application=APP, component="report", score=60, weight=40):
+        assessments = [] if assessments is None else assessments
+        visits = self.done if visits is None else visits
+        return self.e.record_assessment_component(assessments, visits, application, component, score, weight)
+
+    # Statement + branch: every return statement is reached
+    def test_branch_all_returns(self):
+        self.assertIn("Invalid assessments", self.e.record_assessment_component([], "x", APP, "report", 1, 1)[1])
+        self.assertIn("Invalid application", self.call(application=[])[1])
+        self.assertIn("accepted", self.call(application=dict(APP, status="approved"))[1])
+        self.assertIn("application_id", self.call(application=dict(APP, application_id=None))[1])
+        self.assertIn("Component", self.call(component=None)[1])
+        self.assertIn("number", self.call(score=None)[1])
+        self.assertIn("between 0", self.call(score=101)[1])
+        self.assertIn("whole", self.call(weight=False)[1])
+        self.assertIn("between 1", self.call(weight=-1)[1])
+        self.assertIn("completed visit", self.call(visits=[visit()])[1])
+        self.assertIn("finalised", self.call(assessments=[{"application_id": "A001", "final_mark": 50}])[1])
+        full = [{"application_id": "A001", "final_mark": None, "components": {"logbook": {"score": 1, "weight": 70}}}]
+        self.assertIn("exceed", self.call(assessments=full)[1])
+        self.assertIn("recorded", self.call()[1])
+
+    # Statement coverage: assessment persistence wrappers round-trip a record
+    def test_statement_assessment_files(self):
+        path = os.path.join(tempfile.mkdtemp(), "assessments.json")
+        self.assertEqual(self.e.load_assessments(path), [])
+        self.assertTrue(self.e.save_assessments([{"application_id": "A001"}], path))
+        self.assertEqual(self.e.load_assessments(path), [{"application_id": "A001"}])
+
+    # Condition coverage: (score is bool) OR (not number)
+    def test_condition_score_type(self):
+        self.assertFalse(self.call(score=False)[0])  # T, -
+        self.assertFalse(self.call(score=[1])[0])    # F, T
+        self.assertTrue(self.call(score=55.5)[0])    # F, F
+
+    # Loop coverage for the completed-visit filter: 0, 1, many (with skips)
+    def test_loop_visits(self):
+        self.assertFalse(self.call(visits=[])[0])
+        self.assertTrue(self.call(visits=[visit(status="completed")])[0])
+        many = ["x", visit("V002", application_id="A999", status="completed"), visit("V003"), visit("V004", status="completed")]
+        self.assertTrue(self.call(visits=many)[0])
+
+    # Loop coverage for the record search and weight sum (skipping bad items)
+    def test_loop_records(self):
+        existing = ["bad", {"application_id": "A999"},
+                    {"application_id": "A001", "final_mark": None,
+                     "components": {"logbook": {"score": 50, "weight": 30}, "junk": "x"}}]
+        self.assertIn("total weight 70", self.call(assessments=existing)[1])
+        self.assertEqual(len(existing), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

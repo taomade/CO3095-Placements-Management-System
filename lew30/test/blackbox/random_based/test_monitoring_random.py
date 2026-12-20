@@ -189,5 +189,30 @@ class TestFlagAtRiskRandom(unittest.TestCase):
             self.assertEqual(keys, sorted(keys))
 
 
+class TestRecordAssessmentRandom(unittest.TestCase):
+    """VM07 record_assessment_component - random-based testing."""
+
+    def test_random_assessment_properties(self):
+        rng = random.Random(SEED + 7)
+        e = PlacementMonitoringEngine()
+        app = {"application_id": "A001", "student_id": "S001", "status": "accepted"}
+        visits = [{"visit_id": "V001", "application_id": "A001", "status": "completed"}]
+        for _ in range(RUNS // 10):
+            assessments = []
+            for _ in range(rng.randint(1, 8)):
+                comp = rng.choice(list(PlacementMonitoringEngine.COMPONENTS) + ["essay"])
+                score = rng.choice([rng.uniform(-10, 110), rng.randint(0, 100), "x"])
+                weight = rng.choice([rng.randint(-5, 110), 25, 2.5])
+                e.record_assessment_component(assessments, visits, app, comp, score, weight)
+                # Oracle: stored weights never exceed 100 and every stored
+                # score and weight is inside its valid range.
+                for record in assessments:
+                    parts = record["components"].values()
+                    self.assertLessEqual(sum(p["weight"] for p in parts), 100)
+                    for p in parts:
+                        self.assertTrue(0 <= p["score"] <= 100)
+                        self.assertTrue(1 <= p["weight"] <= 100)
+
+
 if __name__ == "__main__":
     unittest.main()
