@@ -410,5 +410,71 @@ class TestRecordAssessmentSpec(unittest.TestCase):
         self.assertFalse(self.add(component="logbook")[0])
 
 
+class TestFinalMarkSpec(unittest.TestCase):
+    """VM08 calculate_final_mark - EP and BVA on grade boundaries."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+
+    def record(self, *parts):
+        comps = {name: {"score": score, "weight": weight} for name, score, weight in parts}
+        return [{"application_id": "A001", "student_id": "S001", "components": comps,
+                 "final_mark": None, "grade": None}]
+
+    def mark(self, score, visits=None):
+        data = self.record(("report", score, 100))
+        ok, msg = self.e.calculate_final_mark(data, visits or [], "A001")
+        return ok, data[0]["final_mark"], data[0]["grade"]
+
+    # EP: weighted average of two components
+    def test_ep_weighted(self):
+        data = self.record(("report", 80, 60), ("logbook", 50, 40))
+        self.assertEqual(self.e.calculate_final_mark(data, [], "A001"), (True, "Final mark 68.0 (2:1)."))
+
+    # BVA: each grade boundary and the value just below it
+    def test_bva_grades(self):
+        cases = [(70, "First"), (69.99, "2:1"), (60, "2:1"), (59.99, "2:2"),
+                 (50, "2:2"), (49.99, "Third"), (40, "Third"), (39.99, "Fail"), (100, "First"), (30, "Fail")]
+        for score, grade in cases:
+            self.assertEqual(self.mark(score)[2], grade, score)
+
+    # BVA: component score 29.99 caps the mark at 39; 30 does not
+    def test_bva_component_fail_cap(self):
+        data = self.record(("report", 100, 80), ("logbook", 29.99, 20))
+        self.e.calculate_final_mark(data, [], "A001")
+        self.assertEqual((data[0]["final_mark"], data[0]["grade"]), (39.0, "Fail"))
+        data = self.record(("report", 100, 80), ("logbook", 30, 20))
+        self.e.calculate_final_mark(data, [], "A001")
+        self.assertEqual(data[0]["final_mark"], 86.0)
+
+    # BVA: missed visit penalty 0 / 1 / 3 / 4 visits (capped at 15)
+    def test_bva_penalty(self):
+        def missed(n):
+            return [dict(completed_visit("V%03d" % i), status="missed") for i in range(n)]
+        self.assertEqual(self.mark(80, missed(1))[1], 75.0)
+        self.assertEqual(self.mark(80, missed(3))[1], 65.0)
+        self.assertEqual(self.mark(80, missed(4))[1], 65.0)
+        self.assertEqual(self.mark(10, missed(3))[1], 0.0)
+
+    # EP: invalid inputs, missing record, weights not 100, already final
+    def test_ep_invalid(self):
+        e = self.e
+        self.assertFalse(e.calculate_final_mark(None, [], "A001")[0])
+        self.assertFalse(e.calculate_final_mark([], [], " ")[0])
+        self.assertFalse(e.calculate_final_mark(self.record(("report", 80, 100)), [], "A999")[0])
+        self.assertFalse(e.calculate_final_mark(self.record(("report", 80, 90)), [], "A001")[0])
+        self.assertFalse(e.calculate_final_mark(self.record(), [], "A001")[0])
+        data = self.record(("report", 80, 100))
+        e.calculate_final_mark(data, [], "A001")
+        self.assertFalse(e.calculate_final_mark(data, [], "A001")[0])
+
+    # EP: at-risk visit asks for moderation
+    def test_ep_moderation(self):
+        data = self.record(("report", 80, 100))
+        ok, msg = self.e.calculate_final_mark(data, [dict(completed_visit(), at_risk=True)], "A001")
+        self.assertTrue(data[0]["moderation_required"])
+        self.assertIn("Moderation", msg)
+
+
 if __name__ == "__main__":
     unittest.main()

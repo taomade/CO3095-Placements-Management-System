@@ -387,5 +387,56 @@ class TestRecordAssessmentWhiteBox(unittest.TestCase):
         self.assertEqual(len(existing), 3)
 
 
+class TestFinalMarkWhiteBox(unittest.TestCase):
+    """VM08 calculate_final_mark - statement, branch, condition and loop coverage."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+
+    def data(self, comps, **extra):
+        record = {"application_id": "A001", "components": comps, "final_mark": None}
+        record.update(extra)
+        return [record]
+
+    # Statement + branch: every return statement is reached
+    def test_branch_all_returns(self):
+        e = self.e
+        self.assertIn("Invalid assessments", e.calculate_final_mark([], None, "A001")[1])
+        self.assertIn("application_id", e.calculate_final_mark([], [], None)[1])
+        self.assertIn("No assessment found", e.calculate_final_mark(["x"], [], "A001")[1])
+        self.assertIn("already", e.calculate_final_mark(self.data({}, final_mark=1), [], "A001")[1])
+        self.assertIn("No assessment components", e.calculate_final_mark(self.data("x"), [], "A001")[1])
+        self.assertIn("Corrupt", e.calculate_final_mark(self.data({"report": 5}), [], "A001")[1])
+        self.assertIn("total 100", e.calculate_final_mark(self.data({"report": {"score": 5, "weight": 50}}), [], "A001")[1])
+        self.assertIn("Final mark 75.0 (First).", e.calculate_final_mark(self.data({"report": {"score": 75, "weight": 100}}), [], "A001")[1])
+
+    # Condition coverage: (failed_component) AND (mark > 39)
+    def test_condition_cap(self):
+        cases = [({"report": {"score": 90, "weight": 100}}, 90.0),                                    # F, T
+                 ({"report": {"score": 20, "weight": 50}, "logbook": {"score": 50, "weight": 50}}, 35.0),  # T, F
+                 ({"report": {"score": 20, "weight": 10}, "logbook": {"score": 90, "weight": 90}}, 39.0)]  # T, T
+        for comps, expected in cases:
+            d = self.data(comps)
+            self.e.calculate_final_mark(d, [], "A001")
+            self.assertEqual(d[0]["final_mark"], expected)
+
+    # Loop coverage over visits: 0, 1, many (skip non-dict and other applications)
+    def test_loop_visits(self):
+        comps = {"report": {"score": 80, "weight": 100}}
+        for visits, expected in (([], 80.0), ([visit(status="missed")], 75.0),
+                                 (["x", visit("V2", application_id="A9", status="missed"),
+                                   visit("V3", status="missed"), visit("V4", status="completed", at_risk=True)], 75.0)):
+            d = self.data(dict(comps))
+            self.e.calculate_final_mark(d, visits, "A001")
+            self.assertEqual(d[0]["final_mark"], expected)
+
+    # Loop coverage for the grade boundaries: 1st, 2nd, 4th iteration and fall-through
+    def test_loop_grades(self):
+        for score, grade in ((95, "First"), (65, "2:1"), (45, "Third"), (10, "Fail")):
+            d = self.data({"report": {"score": score, "weight": 100}})
+            self.e.calculate_final_mark(d, [], "A001")
+            self.assertEqual(d[0]["grade"], grade)
+
+
 if __name__ == "__main__":
     unittest.main()

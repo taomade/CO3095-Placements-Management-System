@@ -214,5 +214,32 @@ class TestRecordAssessmentRandom(unittest.TestCase):
                         self.assertTrue(1 <= p["weight"] <= 100)
 
 
+class TestFinalMarkRandom(unittest.TestCase):
+    """VM08 calculate_final_mark - random-based testing."""
+
+    def test_random_final_mark_properties(self):
+        rng = random.Random(SEED + 8)
+        e = PlacementMonitoringEngine()
+        boundaries = PlacementMonitoringEngine.GRADE_BOUNDARIES
+        for _ in range(RUNS):
+            w1 = rng.randint(1, 99)
+            comps = {"report": {"score": rng.uniform(0, 100), "weight": w1},
+                     "logbook": {"score": rng.uniform(0, 100), "weight": rng.choice([100 - w1, 100 - w1, 5])}}
+            data = [{"application_id": "A001", "components": comps, "final_mark": None}]
+            visits = [{"application_id": "A001", "status": "missed"} for _ in range(rng.randint(0, 4))]
+            ok, _ = e.calculate_final_mark(data, visits, "A001")
+            # Oracle: mark in 0..100, grade agrees with boundaries, and a
+            # component below 30 never leaves a passing mark above 39.
+            if not ok:
+                self.assertIsNone(data[0]["final_mark"])
+                continue
+            mark = data[0]["final_mark"]
+            self.assertTrue(0 <= mark <= 100)
+            expected = next((label for b, label in boundaries if mark >= b), "Fail")
+            self.assertEqual(data[0]["grade"], expected)
+            if min(p["score"] for p in comps.values()) < 30:
+                self.assertLessEqual(mark, 39)
+
+
 if __name__ == "__main__":
     unittest.main()
