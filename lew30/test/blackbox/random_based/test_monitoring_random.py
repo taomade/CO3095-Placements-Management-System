@@ -262,5 +262,75 @@ class TestMonitoringReportRandom(unittest.TestCase):
             self.assertEqual(r["upcoming_visits"], sorted(r["upcoming_visits"]))
 
 
+class TestTypeFuzzRandom(unittest.TestCase):
+    """All functions - random-based type fuzzing. Random values of random
+    types are passed to every parameter. Oracle: no exception is ever raised
+    and every function returns its documented result type."""
+
+    def junk(self, rng):
+        return rng.choice([None, 0, -1, 3, 2.5, True, "", " ", "x", "accepted", "V001", "A001", "S001",
+                           "2026-12-10", "2026-12-12", "report", "tutor", "completed", "missed", "cancel",
+                           "reschedule", "initial", "midpoint", [], {}, ["x"], {"a": 1}])
+
+    def record(self, rng):
+        return {"visit_id": rng.choice(["V001", "V002", None]), "application_id": rng.choice(["A001", None]),
+                "student_id": rng.choice(["S001", "S002", None]), "visit_type": rng.choice(["initial", "midpoint", "x"]),
+                "visit_date": random_date(rng), "status": rng.choice(list(PlacementMonitoringEngine.VISIT_STATUSES) + ["x"]),
+                "reschedule_count": rng.randint(0, 3), "at_risk": rng.random() < 0.3,
+                "tutor_feedback": rng.choice([None, {"rating": rng.randint(1, 5)}]), "employer_feedback": None}
+
+    def test_random_type_fuzz(self):
+        rng = random.Random(SEED + 10)
+        e = PlacementMonitoringEngine()
+        for _ in range(RUNS):
+            visits = rng.choice([self.junk(rng), [self.record(rng) for _ in range(rng.randint(0, 5))]])
+            app = rng.choice([self.junk(rng), {"application_id": rng.choice(["A001", "", None]),
+                                               "status": rng.choice(STATUSES), "student_id": "S001"}])
+            assessments = rng.choice([self.junk(rng), [], [{"application_id": "A001", "student_id": "S001",
+                                       "components": {"report": {"score": rng.randint(0, 100), "weight": rng.choice([50, 100])}},
+                                       "final_mark": rng.choice([None, 55.0])}]])
+            j = lambda: self.junk(rng)
+            results = [
+                e.schedule_visit(visits, app, random_date(rng), j(), TODAY),
+                e.record_visit_outcome(visits, j(), j(), j(), random_date(rng)),
+                e.record_feedback(visits, j(), j(), j(), j()),
+                e.update_visit_schedule(visits, j(), j(), random_date(rng), j(), TODAY),
+                e.record_assessment_component(assessments, visits, app, j(), j(), j()),
+                e.calculate_final_mark(assessments, visits, j()),
+            ]
+            for result in results:
+                self.assertIsInstance(result, tuple)
+                self.assertIsInstance(result[0], bool)
+                self.assertIsInstance(result[1], str)
+            self.assertIsInstance(e.get_visit_history(visits, status=rng.choice([None, "completed", "x"]),
+                                                      visit_type=rng.choice([None, "initial", "x"]),
+                                                      date_from=rng.choice([None, "2026-12-01", "x"]),
+                                                      date_to=rng.choice([None, "2027-01-01", "x"])), list)
+            self.assertIsInstance(e.flag_at_risk_students(visits, rng.choice([TODAY, "x"]),
+                                                          rng.choice([2.5, 0, "x"]), rng.choice([60, 0])), list)
+            self.assertIsInstance(e.generate_monitoring_report(visits, assessments, rng.choice([TODAY, "x"]),
+                                                               rng.choice([None, "S001", " "])), dict)
+
+    def test_random_persistence_round_trip(self):
+        import os
+        import tempfile
+        rng = random.Random(SEED + 11)
+        e = PlacementMonitoringEngine()
+        folder = tempfile.mkdtemp()
+        for n in range(20):
+            path = os.path.join(folder, rng.choice(["", "sub"]), "f{}.json".format(n))
+            data = [self.record(rng) for _ in range(rng.randint(0, 4))]
+            # Oracle: whatever list is saved is loaded back unchanged
+            self.assertTrue(e.save_visits(data, path))
+            self.assertEqual(e.load_visits(path), data)
+            self.assertTrue(e.save_assessments(data, path))
+            self.assertEqual(e.load_assessments(path), data)
+        self.assertEqual(e.load_visits(os.path.join(folder, "missing.json")), [])
+        self.assertFalse(e.save_visits("x", os.path.join(folder, "bad.json")))
+        with open(os.path.join(folder, "bad.json"), "w") as handle:
+            handle.write(rng.choice(["{", "{}", "1"]))
+        self.assertEqual(e.load_visits(os.path.join(folder, "bad.json")), [])
+
+
 if __name__ == "__main__":
     unittest.main()
