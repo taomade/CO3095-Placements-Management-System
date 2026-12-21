@@ -393,5 +393,94 @@ class TestMonitoringReportSymbolic(unittest.TestCase):
         self.assertEqual(e.generate_monitoring_report([visit()], [], TODAY)["completion_rate"], 0.0)
 
 
+class TestGuardPathsSymbolic(unittest.TestCase):
+    """Guard-clause paths for every function. Symbol tau(x) = runtime type of x.
+    Each PC below is the first decision of the function evaluated to True."""
+
+    def setUp(self):
+        self.e = PlacementMonitoringEngine()
+
+    def test_symbolic_persistence_paths(self):
+        import os
+        import tempfile
+        path = os.path.join(tempfile.mkdtemp(), "v.json")
+        # PC: NOT exists(path)                                  -> []
+        self.assertEqual(self.e.load_visits(path), [])
+        # PC: tau(visits) != list                               -> False
+        self.assertFalse(self.e.save_visits(None, path))
+        # PC: exists AND JSON is a list                          -> list returned
+        self.assertTrue(self.e.save_assessments([{"a": 1}], path))
+        self.assertEqual(self.e.load_assessments(path), [{"a": 1}])
+        # PC: exists AND JSON not a list                         -> []
+        with open(path, "w") as handle:
+            handle.write("{}")
+        self.assertEqual(self.e.load_visits(path), [])
+        # PC: exists AND JSON invalid                            -> []
+        with open(path, "w") as handle:
+            handle.write("{")
+        self.assertEqual(self.e.load_visits(path), [])
+        # PC: path is a directory (OSError)                      -> False
+        self.assertFalse(self.e.save_visits([], os.path.dirname(path)))
+
+    def test_symbolic_guard_paths(self):
+        e = self.e
+        # VM01: tau(visits) != list ; I = None ; date valid but today invalid
+        self.assertFalse(e.schedule_visit(None, app(), "2026-12-10", "initial")[0])
+        self.assertFalse(e.schedule_visit([], app(app_id=None), "2026-12-10", "initial")[0])
+        self.assertFalse(e.schedule_visit([], app(), "2026-12-10", "initial", "bad")[0])
+        # VM02: tau(visits) != list ; stored date invalid ; tau(notes) != str
+        self.assertFalse(e.record_visit_outcome(None, "V001", "completed")[0])
+        self.assertFalse(e.record_visit_outcome([visit(day="x")], "V001", "completed")[0])
+        self.assertFalse(e.record_visit_outcome([visit()], "V001", "completed", None, "2026-12-10")[0])
+        # VM03: each filter invalid -> []
+        for kwargs in ({"visit_type": "x"}, {"date_from": "x"}, {"date_to": "x"}):
+            self.assertEqual(e.get_visit_history([visit()], **kwargs), [])
+        self.assertEqual(e.get_visit_history(None), [])
+        self.assertEqual(len(e.get_visit_history(["x", visit(), visit("V2", visit_type="final")], visit_type="final")), 1)
+        # VM04: tau(visits) != list ; tau(comment) != str ; len > 500 ; not found
+        self.assertFalse(e.record_feedback(None, "V001", "tutor", 3)[0])
+        self.assertFalse(e.record_feedback([visit(status="completed")], "V001", "tutor", 3, 1)[0])
+        self.assertFalse(e.record_feedback([visit(status="completed")], "V001", "tutor", 3, "c" * 501)[0])
+        self.assertFalse(e.record_feedback([visit(status="completed")], "V9", "tutor", 3)[0])
+        # VM05: tau(visits) != list ; not found ; tau(reason) != str ; dates invalid
+        self.assertFalse(e.update_visit_schedule(None, "V001", "cancel")[0])
+        self.assertFalse(e.update_visit_schedule([visit()], "V9", "cancel", reason="x")[0])
+        self.assertFalse(e.update_visit_schedule([visit()], "V001", "cancel", reason=1)[0])
+        self.assertFalse(e.update_visit_schedule([visit()], "V001", "reschedule", "x")[0])
+        self.assertFalse(e.update_visit_schedule([visit(day="x")], "V001", "reschedule", "2026-12-14")[0])
+        # VM06: each parameter guard
+        for kwargs in ({"rating_threshold": "3"}, {"rating_threshold": 0}, {"inactivity_days": 0}):
+            self.assertEqual(e.flag_at_risk_students([visit()], TODAY, **kwargs), [])
+        self.assertEqual(e.flag_at_risk_students(None, TODAY), [])
+        self.assertEqual(e.flag_at_risk_students([], "x"), [])
+        # VM07: tau guards for lists, application, id, score, weight
+        done = [visit(status="completed")]
+        self.assertFalse(e.record_assessment_component(None, done, app(), "report", 1, 1)[0])
+        self.assertFalse(e.record_assessment_component([], done, None, "report", 1, 1)[0])
+        self.assertFalse(e.record_assessment_component([], done, app(app_id=" "), "report", 1, 1)[0])
+        self.assertFalse(e.record_assessment_component([], done, app(), "report", "1", 1)[0])
+        self.assertFalse(e.record_assessment_component([], done, app(), "report", 1, 1.5)[0])
+        self.assertFalse(e.record_assessment_component([], done, app(), "report", 1, 101)[0])
+        two = [{"application_id": "A001", "final_mark": None, "components": {"report": {"score": 1, "weight": 10}}}]
+        self.assertIn("updated", e.record_assessment_component(["x"] + two, ["x"] + done, app(), "report", 50, 20)[1])
+        # VM08: tau guards ; no record ; already final ; empty ; corrupt part
+        self.assertFalse(e.calculate_final_mark(None, [], "A001")[0])
+        self.assertFalse(e.calculate_final_mark([], [], "")[0])
+        self.assertFalse(e.calculate_final_mark(["x"], [], "A001")[0])
+        self.assertFalse(e.calculate_final_mark([{"application_id": "A001", "final_mark": 5}], [], "A001")[0])
+        self.assertFalse(e.calculate_final_mark([{"application_id": "A001", "components": {}, "final_mark": None}], [], "A001")[0])
+        self.assertFalse(e.calculate_final_mark([{"application_id": "A001", "components": {"r": 1}, "final_mark": None}], [], "A001")[0])
+        data = [{"application_id": "A001", "components": {"report": {"score": 60, "weight": 100}}, "final_mark": None}]
+        self.assertTrue(e.calculate_final_mark(data, ["x", visit(application_id="A9")], "A001")[0])
+        # VM09: tau guards ; invalid date ; non-str student ; marks attached
+        self.assertEqual(e.generate_monitoring_report(None, [])["total_visits"], 0)
+        self.assertEqual(e.generate_monitoring_report([], [], "x")["total_visits"], 0)
+        self.assertEqual(e.generate_monitoring_report([visit()], [], TODAY, student_id=1)["total_visits"], 0)
+        marks = ["x", {"student_id": "S001", "final_mark": 65.0, "grade": "2:1"}]
+        rows = ["x", {"status": "completed"}, visit(), visit("V2", student_id="S9"), visit("V3", "missed"), visit("V4", "cancelled", day="bad")]
+        r = e.generate_monitoring_report(rows, marks, TODAY, student_id="S001")
+        self.assertEqual((r["total_visits"], r["average_final_mark"], r["grade_distribution"]), (3, 65.0, {"2:1": 1}))
+
+
 if __name__ == "__main__":
     unittest.main()

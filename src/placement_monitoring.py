@@ -130,7 +130,8 @@ class PlacementMonitoringEngine:
         if str(application.get("status", "")).strip().lower() != "accepted":
             return False, "Visits can only be scheduled for accepted applications."
 
-        app_id = str(application.get("application_id", "")).strip()
+        raw_id = application.get("application_id")
+        app_id = raw_id.strip() if isinstance(raw_id, str) else ""
         if not app_id:
             return False, "Application has no application_id."
 
