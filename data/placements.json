@@ -1,0 +1,33 @@
+
+[
+    {
+        "placement_id": "P001",
+        "company": "ABC Technologies",
+        "job_title": "Junior Software Developer",
+        "location": "Leicester",
+        "requirements": ["Python", "Java", "Problem Solving"],
+        "description": "A student placement opportunity in software development.",
+        "salary": 22000,
+        "available": true
+    },
+    {
+        "placement_id": "P002",
+        "company": "Digital Solutions Ltd",
+        "job_title": "Web Development Intern",
+        "location": "London",
+        "requirements": ["HTML", "CSS", "JavaScript"],
+        "description": "An opportunity to gain experience in web development.",
+        "salary": 20000,
+        "available": true
+    },
+    {
+        "placement_id": "P003",
+        "company": "Tech Innovations",
+        "job_title": "Data Analyst Intern",
+        "location": "Manchester",
+        "requirements": ["Python", "SQL", "Data Analysis"],
+        "description": "A placement focused on analysing and interpreting data.",
+        "salary": 21000,
+        "available": true
+    }
+]

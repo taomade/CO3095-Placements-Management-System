@@ -221,19 +221,105 @@ def search_students(query):
 
 
 # ==========================================
+
+# ==========================================
 # SPRINT 2: STUDENT PLACEMENT APPLICATIONS
 # ==========================================
 
+# USER STORY 4: BROWSE AVAILABLE PLACEMENTS
+
 def browse_placements():
-    pass
+    """Display all available placement opportunities."""
+
+    placements = load_data(PLACEMENTS_FILE)
+
+    available_placements = [
+        placement for placement in placements
+        if placement.get("available") is True
+    ]
+
+    return available_placements
 
 
-def submit_application():
-    pass
+# USER STORY 5: SUBMIT PLACEMENT APPLICATION
+
+def submit_application(student_id, placement_id):
+    """Allow a student to apply for an available placement."""
+
+    students = load_data(STUDENTS_FILE)
+    placements = load_data(PLACEMENTS_FILE)
+    applications = load_data(APPLICATIONS_FILE)
+
+    student = next(
+        (s for s in students if s.get("student_id") == student_id),
+        None
+    )
+
+    if student is None:
+        raise ValueError("Student not found.")
+
+    placement = next(
+        (p for p in placements if p.get("placement_id") == placement_id),
+        None
+    )
+
+    if placement is None:
+        raise ValueError("Placement not found.")
+
+    if placement.get("available") is not True:
+        raise ValueError("This placement is no longer available.")
+
+    for application in applications:
+        if (
+            application.get("student_id") == student_id
+            and application.get("placement_id") == placement_id
+            and application.get("status") != "Withdrawn"
+        ):
+            raise ValueError("You have already applied for this placement.")
+
+    new_application = {
+        "application_id": f"A{len(applications) + 1:03d}",
+        "student_id": student_id,
+        "placement_id": placement_id,
+        "application_date": date.today().isoformat(),
+        "status": "Pending"
+    }
+
+    applications.append(new_application)
+
+    save_data(APPLICATIONS_FILE, applications)
+
+    return new_application
 
 
-def withdraw_application():
-    pass
+# USER STORY 6: WITHDRAW PLACEMENT APPLICATION
+
+def withdraw_application(application_id, student_id):
+    """Allow a student to withdraw their pending application."""
+
+    applications = load_data(APPLICATIONS_FILE)
+
+    application = next(
+        (
+            a for a in applications
+            if a.get("application_id") == application_id
+            and a.get("student_id") == student_id
+        ),
+        None
+    )
+
+    if application is None:
+        raise ValueError("Application not found.")
+
+    if application.get("status") != "Pending":
+        raise ValueError("Only pending applications can be withdrawn.")
+
+    application["status"] = "Withdrawn"
+
+    save_data(APPLICATIONS_FILE, applications)
+
+    return application
+
 
 
 # ==========================================
