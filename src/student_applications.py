@@ -326,13 +326,83 @@ def withdraw_application(application_id, student_id):
 # SPRINT 3: APPLICATION TRACKING AND REPORTING
 # ==========================================
 
-def track_applications():
-    pass
+
+# ==========================================
+# SPRINT 3: APPLICATION TRACKING AND REPORTING
+# ==========================================
+
+# USER STORY 7: TRACK STUDENT APPLICATIONS
+
+def track_applications(student_id):
+    """Display all applications belonging to a student."""
+
+    applications = load_data(APPLICATIONS_FILE)
+
+    student_applications = [
+        application for application in applications
+        if application.get("student_id") == student_id
+    ]
+
+    return student_applications
 
 
-def filter_applications():
-    pass
+# USER STORY 8: FILTER APPLICATIONS
 
+def filter_applications(student_id=None, status=None):
+    """Filter applications by student ID and application status."""
+
+    applications = load_data(APPLICATIONS_FILE)
+
+    filtered_applications = applications
+
+    if student_id is not None:
+        filtered_applications = [
+            application for application in filtered_applications
+            if application.get("student_id") == student_id
+        ]
+
+    if status is not None:
+        valid_statuses = ["Pending", "Accepted", "Rejected", "Withdrawn"]
+
+        if status not in valid_statuses:
+            raise ValueError("Invalid application status.")
+
+        filtered_applications = [
+            application for application in filtered_applications
+            if application.get("status") == status
+        ]
+
+    return filtered_applications
+
+
+# USER STORY 9: GENERATE APPLICATION STATISTICS
 
 def generate_statistics():
-    pass
+    """Generate a summary of all application statuses."""
+
+    applications = load_data(APPLICATIONS_FILE)
+
+    statistics = {
+        "total_applications": len(applications),
+        "pending": 0,
+        "accepted": 0,
+        "rejected": 0,
+        "withdrawn": 0
+    }
+
+    for application in applications:
+        status = application.get("status", "").lower()
+
+        if status == "pending":
+            statistics["pending"] += 1
+
+        elif status == "accepted":
+            statistics["accepted"] += 1
+
+        elif status == "rejected":
+            statistics["rejected"] += 1
+
+        elif status == "withdrawn":
+            statistics["withdrawn"] += 1
+
+    return statistics
