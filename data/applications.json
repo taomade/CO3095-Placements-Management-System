@@ -1,0 +1,16 @@
+[
+    {
+        "application_id": "A001",
+        "student_id": "S001",
+        "placement_id": "P001",
+        "application_date": "2027-01-01",
+        "status": "Withdrawn"
+    },
+    {
+        "application_id": "A002",
+        "student_id": "S001",
+        "placement_id": "P001",
+        "application_date": "2027-01-01",
+        "status": "Pending"
+    }
+]
